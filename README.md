@@ -1,43 +1,37 @@
-# Order Fill
+# Order Fill — система заполнения документов заказа
 
-[![Verify](https://github.com/igorfrum-cyber/order-fill-vercel/actions/workflows/verify.yml/badge.svg)](https://github.com/igorfrum-cyber/order-fill-vercel/actions/workflows/verify.yml)
+Учебный проект по проектированию веб-системы обработки заказов. Приложение
+сопоставляет выгрузку из 1С с бланком поставщика, рассчитывает количество
+товара и формирует Excel-файлы. Оператор разбирает спорные строки в интерфейсе
+и скачивает результат.
 
-Order Fill — веб-приложение для заполнения поставщицких Excel-бланков по данным
-из 1С, проверки сопоставлений, ручного согласования спорных строк и подготовки
-итоговых файлов. Проект также поддерживает режим «Север»: объединение заявок
-городов, расчёт перемещений из Тюмени и заказа у поставщика.
+[Задача](#задача-и-сценарии) · [Стек](#стек-технологий) ·
+[Архитектура](#архитектура) · [Запуск](#быстрый-старт) ·
+[API](#api-и-контракты)
 
-Текущая рабочая реализация — frontend на React и backend v2 из независимых
-Go-микросервисов. Старое описание браузерной реализации сохранено только как
-[историческая справка](./docs/current-behavior.md).
+## Задача и сценарии
 
-## Как выглядит рабочий поток
+Выгрузка из 1С и бланк поставщика могут различаться артикулами, названиями
+и структурой столбцов. При ручном переносе оператору приходится искать
+одинаковые позиции, разбирать неоднозначные строки и проверять количества.
+Система автоматизирует сопоставление и расчёт, а спорные позиции выводит
+в отчёт для ручного решения.
 
-```text
-Пользователь загружает Excel-файлы
-              │
-              ▼
-React UI ──HTTP──> gateway-service ──gRPC──> file-service / job-service
-                                              │              │
-                                              │              ▼
-                                         PostgreSQL     Redis Stream
-                                                             │
-                                                             ▼
-                                                     document-worker
-                                                       │    │    │
-                                                       ▼    ▼    ▼
-                                                  matching brand calculation
-                                                       │
-                                                       ▼
-                                          отчёт, preview и итоговые .xlsx
-```
+| Кто | Что делает в системе | Результат |
+| --- | --- | --- |
+| Оператор заказа | Загружает выгрузку 1С и бланки, проверяет отчёт, корректирует количество | Заполненные Excel-бланки и архив результатов |
+| Оператор режима «Север» | Объединяет заявки городов и проверяет план распределения | Сводный заказ и документы перемещений |
+| Администратор платформы | Просматривает журнал аудита и экран состояния | Видит события и состояние сервисов |
 
-После запуска доступность публичного API можно проверить так:
+## Стек технологий
 
-```bash
-curl http://127.0.0.1:8080/healthz
-# {"status":"ok"}
-```
+| Слой | Технологии и назначение |
+| --- | --- |
+| Интерфейс | React 19, Vite 7, nginx для раздачи приложения и проксирования API |
+| Backend | Go, HTTP API с OpenAPI 3.1, внутренние контракты Protobuf/gRPC |
+| Фоновая обработка | Redis Streams и отдельный процесс `document-worker` |
+| Данные | PostgreSQL для состояния и метаданных, MinIO/S3 для файлов |
+| Среда и проверки | Docker Compose, Go tests, Vitest и Playwright |
 
 ## Быстрый старт
 
@@ -64,6 +58,8 @@ go install golang.org/x/vuln/cmd/govulncheck@v1.8.0
 ### Запуск полного стенда
 
 ```bash
+git clone https://github.com/artemch2003/system-of-filling-order-docs.git
+cd system-of-filling-order-docs
 cp .env.example .env
 docker compose --env-file .env -f deploy/docker-compose.yml up --build
 ```
@@ -153,6 +149,48 @@ make down
 сценариям в [`docs/`](./docs/README.md).
 
 ## Архитектура
+
+```mermaid
+flowchart LR
+    Operator["Оператор"] -->|"Работа с заказом"| UI["React + nginx"]
+    UI -->|"/api · HTTP"| Gateway["API Gateway · Go"]
+
+    subgraph Processing["Обработка заказов"]
+        Jobs["Job Service"]
+        Queue[("Redis Stream")]
+        Worker["Document Worker"]
+        Rules["Бренды · сопоставление · расчёт"]
+        Files["File Service"]
+        Objects[("MinIO / S3 · документы")]
+        Jobs -->|"публикация"| Queue
+        Queue -->|"чтение"| Worker
+        Worker -->|"gRPC · результат"| Jobs
+        Worker -->|"gRPC"| Rules
+        Worker -->|"gRPC"| Files
+        Files --> Objects
+    end
+
+    Gateway -->|"gRPC"| Jobs
+    Gateway -->|"gRPC"| Files
+    Gateway -->|"gRPC"| Access["Identity · TOTP · Passkeys"]
+    Gateway -->|"gRPC"| Audit["Audit Service"]
+    Jobs --> DB[("PostgreSQL")]
+    Files --> DB
+    Access --> DB
+    Audit --> DB
+
+    classDef entry fill:#DCEEFF,stroke:#376697,color:#152943
+    classDef process fill:#E2F4EC,stroke:#43816A,color:#133B2C
+    classDef storage fill:#FFF0D7,stroke:#936623,color:#4D300B
+    class Operator,UI,Gateway entry
+    class Jobs,Worker,Rules,Files,Access,Audit process
+    class Queue,Objects,DB storage
+```
+
+На схеме показан маршрут обработки заказа и связанные хранилища. Цветом
+выделены вход в систему, Go-сервисы и инфраструктура. В
+[архитектурном описании](./docs/ARCHITECTURE.md) есть диаграмма
+последовательности и схема приёма почты 1С.
 
 Браузер обращается только к `gateway-service`. Frontend-контейнер отдаёт
 статические файлы через nginx и проксирует same-origin запросы `/api/` в

@@ -6,31 +6,62 @@
 `gateway-service`, а бизнес-операции разнесены по внутренним Go-сервисам.
 Старые root-level Go-модули удалены из рабочего пути.
 
-```text
-browser
-  |
-  v
-frontend nginx
-  |
-  v
-gateway-service  --gRPC--> identity-service
-      |          --gRPC--> job-service
-      |          --gRPC--> file-service
-      |          --gRPC--> twofa-service
-      |          --gRPC--> passkey-service
-      |          --gRPC--> inbound-service
-      |          --gRPC--> calculation-service
-      |
-      +-- Redis stream --> document-worker
+Общая схема размещена в [README](../README.md#архитектура). Frontend
+раздаётся через nginx, который направляет запросы `/api/` в gateway.
 
-internal services --> PostgreSQL
-file-service      --> S3-compatible object storage
-document-worker   --gRPC--> file / brand / matching / calculation / jobs
+## Жизненный цикл обработки заказа
+
+```mermaid
+sequenceDiagram
+    actor U as Оператор
+    participant G as API Gateway
+    participant F as File Service
+    participant J as Job Service
+    participant Q as Redis Stream
+    participant W as Document Worker
+    participant R as Бренды · сопоставление · расчёт
+
+    U->>G: Загрузить выгрузку 1С и бланк
+    G->>F: Сохранить входные файлы
+    G->>J: Создать задание
+    J->>Q: Опубликовать задание
+    G-->>U: Идентификатор задания
+    Q-->>W: Доставить сообщение
+    W->>F: Прочитать входные файлы
+    W->>R: Обработать структурированные строки
+    R-->>W: Сопоставления и количества
+    W->>F: Сохранить рабочие файлы и отчёт
+    W->>J: Перевести задание в needs_review
+    U->>G: Запросить отчёт
+    G-->>U: Позиции для проверки
+    U->>G: Подтвердить расчёт или отправить правки
+    G->>J: Принять результат проверки
+    J->>Q: Поставить финализацию в очередь
+    Q-->>W: Доставить задание на финализацию
+    W->>F: Сохранить итоговые Excel-файлы
+    W->>J: Сохранить результат и статус completed
+    U->>G: Скачать результат
+    G-->>U: Итоговые файлы
 ```
 
-Frontend в production отдает статические файлы через nginx и проксирует
-`/api/` в `gateway-service:8080`. Прямых browser-запросов к внутренним
-сервисам нет.
+Длительные операции Excel выполняет воркер. Браузер получает состояние
+задания и отчёт через HTTP API. Правила брендов, сопоставление и расчёт
+вынесены в сервисы, которые работают со структурированными данными.
+
+## Приём входящей почты 1С
+
+```mermaid
+flowchart LR
+    Mail["Письмо из 1С"] --> Cloud["CloudMailin"]
+    Cloud -->|"HTTP webhook"| Gateway["API Gateway"]
+    Gateway -->|"gRPC"| Inbound["Inbound Service"]
+    Inbound --> DB[("Отдельная PostgreSQL")]
+    Inbound --> Bucket[("Отдельный S3-бакет")]
+```
+
+Контур приёма сохраняет письмо, его вложения и метаданные. Задание обработки
+заказа создаётся по отдельному сценарию. В локальном Compose бакеты используют
+один MinIO endpoint.
 
 ## Принципы
 
