@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { blankSlotsForSource, looksLikeChristinaSource } from "../../features/brands/brandPresentation.js";
-import { excelAcceptHint, fileMatchesAccept, orderSelectedCount, orderUploadSteps, selectedFileCountLabel } from "../../features/jobs/uploadCopy.js";
+import { excelAcceptHint, fileMatchesAccept, legacyExcelAccept, legacyExcelAcceptHint, orderSelectedCount, orderUploadSteps, selectedFileCountLabel } from "../../features/jobs/uploadCopy.js";
 import { IconCheck, IconChevron, IconFile, IconUpload } from "../icons.jsx";
 import { PrimaryButton, ProgressBar, StageHeading } from "../widgets.jsx";
 
@@ -38,7 +38,7 @@ export function UploadStage({
           ))}
         </ol>
         <p className="mt-2 text-[14px] text-[var(--color-ink-faint)]">
-          {excelAcceptHint} {selectedFileCountLabel(selectedCount)}
+          {selectedFileCountLabel(selectedCount)}
           {looksLikeChristinaSource(sourceFile?.name) ? " Похоже, Christina: достаточно одного бланка." : ""}
         </p>
       </StageHeading>
@@ -67,9 +67,9 @@ export function UploadStage({
       <div className={`mt-4 grid gap-4 ${slots.length > 1 || twoLocations ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
         <Dropzone
           title={`${steps[0].n}. ${twoLocations ? "Таблица офиса Тюмени" : steps[0].title}`}
-          hint={excelAcceptHint}
+          hint={legacyExcelAcceptHint}
           file={sourceFile}
-          accept=".xlsx,.xlsm"
+          accept={legacyExcelAccept}
           inputLabel="Таблица продаж из 1С"
           tour="source"
           onPick={onSource}
@@ -77,9 +77,9 @@ export function UploadStage({
         {twoLocations ? (
           <Dropzone
             title="2. Таблица склада доставки"
-            hint={excelAcceptHint}
+            hint={legacyExcelAcceptHint}
             file={warehouseFile}
-            accept=".xlsx,.xlsm"
+            accept={legacyExcelAccept}
             inputLabel="Таблица склада доставки"
             onPick={onWarehouse}
           />
@@ -88,7 +88,7 @@ export function UploadStage({
           <Dropzone
             key={slot.id}
             title={`${index + (twoLocations ? 3 : 2)}. ${slot.optional ? `${slot.label} (необязательно)` : slot.label}`}
-            hint={excelAcceptHint}
+            hint={slot.optional ? excelAcceptHint : ".xlsx, .xlsm · .xls для NOVACUTAN"}
             file={blankFiles[slot.id] || null}
             accept={slot.accept}
             inputLabel={slot.label}

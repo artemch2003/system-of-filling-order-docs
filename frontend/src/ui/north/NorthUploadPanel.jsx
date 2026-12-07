@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { excelAcceptHint, northUploadSteps } from "../../features/jobs/uploadCopy.js";
+import { legacyExcelAccept, legacyExcelAcceptHint, northUploadSteps } from "../../features/jobs/uploadCopy.js";
 import { IconCheck, IconFile, IconUpload, IconX } from "../icons.jsx";
 
 export function NorthUploadPanel({ christina, files, homeFiles, proffFiles, tyumenFile, warehouseFile, onAdd, onRemove, onPickTyumen, onPickWarehouse }) {
@@ -8,14 +8,14 @@ export function NorthUploadPanel({ christina, files, homeFiles, proffFiles, tyum
     <div className="grid gap-4 lg:grid-cols-2">
       {christina ? (
         <>
-          <MultiDropzone tour="north-cities" title={`1. Бланки HOME`} hint={excelAcceptHint} files={homeFiles} onAdd={(incoming) => onAdd("home", incoming)} onRemove={(index) => onRemove("home", index)} />
-          <MultiDropzone title={`1. Бланки PROFF`} hint={excelAcceptHint} files={proffFiles} onAdd={(incoming) => onAdd("proff", incoming)} onRemove={(index) => onRemove("proff", index)} />
+          <MultiDropzone tour="north-cities" title={`1. Бланки HOME`} hint={legacyExcelAcceptHint} files={homeFiles} onAdd={(incoming) => onAdd("home", incoming)} onRemove={(index) => onRemove("home", index)} />
+          <MultiDropzone title={`1. Бланки PROFF`} hint={legacyExcelAcceptHint} files={proffFiles} onAdd={(incoming) => onAdd("proff", incoming)} onRemove={(index) => onRemove("proff", index)} />
         </>
       ) : (
-        <MultiDropzone tour="north-cities" title={`${steps[0].n}. ${steps[0].title}`} hint={excelAcceptHint} files={files} onAdd={(incoming) => onAdd("default", incoming)} onRemove={(index) => onRemove("default", index)} />
+        <MultiDropzone tour="north-cities" title={`${steps[0].n}. ${steps[0].title}`} hint={legacyExcelAcceptHint} files={files} onAdd={(incoming) => onAdd("default", incoming)} onRemove={(index) => onRemove("default", index)} />
       )}
-      <SingleDropzone tour="north-tyumen" title={`${steps[1].n}. ${steps[1].title}`} hint={excelAcceptHint} file={tyumenFile} onPick={onPickTyumen} />
-      <SingleDropzone tour="north-warehouse" title={`${steps[2].n}. ${steps[2].title}`} hint={excelAcceptHint} file={warehouseFile} onPick={onPickWarehouse} />
+      <SingleDropzone tour="north-tyumen" title={`${steps[1].n}. ${steps[1].title}`} hint={legacyExcelAcceptHint} file={tyumenFile} onPick={onPickTyumen} />
+      <SingleDropzone tour="north-warehouse" title={`${steps[2].n}. ${steps[2].title}`} hint={legacyExcelAcceptHint} file={warehouseFile} onPick={onPickWarehouse} />
     </div>
   );
 }
@@ -24,7 +24,7 @@ function MultiDropzone({ title, hint, files, onAdd, onRemove, tour }) {
   const inputRef = useRef(null);
   return (
     <div data-tour={tour} className="rounded-xl border-2 border-dashed border-[var(--color-line)] bg-[var(--color-surface)] p-5">
-      <input ref={inputRef} type="file" accept=".xlsx,.xlsm" multiple className="hidden" onChange={(event) => {
+      <input ref={inputRef} type="file" accept={legacyExcelAccept} multiple className="hidden" onChange={(event) => {
         onAdd(Array.from(event.target.files || []));
         event.target.value = "";
       }} />
@@ -58,7 +58,7 @@ function SingleDropzone({ title, hint, file, onPick, tour }) {
   const inputRef = useRef(null);
   return (
     <div data-tour={tour} className={`rounded-xl border-2 border-dashed p-5 ${file ? "border-[var(--color-ok)] bg-[var(--color-ok-soft)]" : "border-[var(--color-line)] bg-[var(--color-surface)]"}`}>
-      <input ref={inputRef} type="file" accept=".xlsx,.xlsm" className="hidden" onChange={(event) => onPick(event.target.files?.[0] || null)} />
+      <input ref={inputRef} type="file" accept={legacyExcelAccept} className="hidden" onChange={(event) => onPick(event.target.files?.[0] || null)} />
       <div className="mb-2 flex items-center justify-between">
         <span className="text-[13px] font-semibold">{title}</span>
         {file && (

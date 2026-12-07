@@ -45,8 +45,18 @@ export function createNorthMergeJob({ brand, blankFiles, tyumenSourceFile = null
   });
 }
 
-export function getJob(jobId) {
-  return apiClient.request(`/api/v1/jobs/${encodeURIComponent(jobId)}`);
+export function createWorkbookTask({ mode, sourceFile, warehouseFile, invoiceFiles = [], brand = "" }) {
+  const formData = new FormData();
+  formData.append("mode", mode);
+  formData.append("source_file", sourceFile);
+  if (brand) formData.append("brand", brand);
+  if (warehouseFile) formData.append("warehouse_file", warehouseFile);
+  for (const file of invoiceFiles) formData.append("invoice_files", file);
+  return apiClient.request("/api/v1/jobs/order-fill", { method: "POST", body: formData });
+}
+
+export function getJob(jobId, { signal } = {}) {
+  return apiClient.request(`/api/v1/jobs/${encodeURIComponent(jobId)}`, { signal });
 }
 
 export async function getJobReport(jobId) {
@@ -54,8 +64,15 @@ export async function getJobReport(jobId) {
 }
 
 export function mapJobReportPayload(payload) {
-  if (payload && ("plan_rows" in payload || "has_tyumen_source" in payload)) return payload;
+  if (payload && ("plan_rows" in payload || "has_tyumen_source" in payload || "workbook_task" in payload)) return payload;
   return mapReport(payload);
+}
+
+export function submitWorkbookTaskEdits(jobId, edits) {
+  return apiClient.request(`/api/v1/jobs/${encodeURIComponent(jobId)}/edits`, {
+    method: "POST",
+    body: JSON.stringify({ edits }),
+  });
 }
 
 export function submitJobEdits(jobId, edits, { includeBlankStocks = false, budgetPricing = [] } = {}) {
@@ -78,11 +95,13 @@ export function downloadJobFile(jobId, fileId) {
   return apiClient.requestDownload(jobFileDownloadPath(jobId, fileId));
 }
 
-export async function pollJob(jobId, { intervalMs = DEFAULT_POLL_INTERVAL_MS, timeoutMs = DEFAULT_POLL_TIMEOUT_MS, onUpdate = () => {}, until = TERMINAL_STATUSES } = {}) {
+export async function pollJob(jobId, { intervalMs = DEFAULT_POLL_INTERVAL_MS, timeoutMs = DEFAULT_POLL_TIMEOUT_MS, onUpdate = () => {}, until = TERMINAL_STATUSES, signal } = {}) {
   const startedAt = Date.now();
   let lastSig = "";
   while (Date.now() - startedAt < timeoutMs) {
-    const job = await getJob(jobId);
+    signal?.throwIfAborted();
+    const job = await getJob(jobId, { signal });
+    signal?.throwIfAborted();
     const sig = `${job.status}:${job.progress ?? ""}:${job.message ?? ""}`;
     if (sig !== lastSig) {
       lastSig = sig;

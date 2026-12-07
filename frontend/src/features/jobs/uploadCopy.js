@@ -1,4 +1,6 @@
 export const excelAcceptHint = "Подходят .xlsx и .xlsm.";
+export const legacyExcelAccept = ".xlsx,.xlsm,.xls";
+export const legacyExcelAcceptHint = "Подходят .xlsx, .xlsm и .xls.";
 
 export function fileMatchesAccept(file, accept) {
   if (!accept) return true;

@@ -1154,11 +1154,13 @@ paths:
         - $ref: "#/components/parameters/JobId"
       responses:
         "200":
-          description: Job report.
+          description: Job report or the editable plan for a workbook workflow.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JobReport"
+                anyOf:
+                  - $ref: "#/components/schemas/JobReport"
+                  - $ref: "#/components/schemas/WorkbookTaskReport"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -2080,7 +2082,7 @@ components:
           type: string
         type:
           type: string
-          enum: [order_fill, north_merge]
+          enum: [order_fill, north_merge, table_recalculate, warehouse_balance, office_transfer, transit_invoices]
         status:
           $ref: "#/components/schemas/JobStatus"
         brand:
@@ -2197,7 +2199,7 @@ components:
           format: uuid
         type:
           type: string
-          enum: [order_fill, north_merge]
+          enum: [order_fill, north_merge, table_recalculate, warehouse_balance, office_transfer, transit_invoices]
         status:
           $ref: "#/components/schemas/JobStatus"
         brand:
@@ -2248,22 +2250,29 @@ components:
         brand:
           type: string
           enum: [angiopharm, christina, levissime, sothys, novacutan, skin_synergy, klapp]
-          description: Optional. The worker reads the brand from the 1C nomenclature group filter.
+          description: Required for office-transfer. Otherwise the worker detects the brand when the mode requires it.
         order_month:
           type: string
           pattern: "^\\d{4}-\\d{2}$"
           description: Optional. The worker reconstructs the order month from the 1C period captions.
         mode:
           type: string
-          enum: [recalculate]
-          description: Optional standalone table recalculation; blank_files must be absent. Otherwise blank_files is required.
+          enum: [recalculate, warehouse-balance, office-transfer, transit-invoices]
+          description: Optional workbook workflow. Omit mode for supplier order filling with blank_files.
         source_file:
           type: string
           format: binary
         warehouse_file:
           type: string
           format: binary
-          description: Optional second Tyumen location table (warehouse). Must be a different file from source_file.
+          description: Required for warehouse-balance and office-transfer. Optional second Tyumen location table for order filling and recalculation.
+        invoice_files:
+          type: array
+          minItems: 1
+          description: Paid invoices required in transit-invoices mode. Accepts Excel and text PDF.
+          items:
+            type: string
+            format: binary
         blank_files:
           type: array
           minItems: 1
@@ -2558,12 +2567,72 @@ components:
           type: string
         in_transit:
           type: string
+    WorkbookTaskReport:
+      type: object
+      required: [workbook_task]
+      properties:
+        workbook_task:
+          type: object
+          required: [kind]
+          properties:
+            kind:
+              type: string
+              enum: [warehouse_balance, office_transfer, transit_invoices]
+            tyumen_share:
+              type: number
+            balance:
+              type: object
+              properties:
+                brand:
+                  type: string
+                rows:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      key: { type: string }
+                      article: { type: string }
+                      name: { type: string }
+                      warning: { type: string }
+                      delivery_stock: { type: [number, "null"] }
+                      tyumen_stock: { type: [number, "null"] }
+                      target_stock: { type: [number, "null"] }
+                      quantity: { type: [number, "null"] }
+            transit:
+              type: object
+              properties:
+                rows:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      key: { type: string }
+                      article: { type: string }
+                      name: { type: string }
+                      warning: { type: string }
+                      quantity: { type: number }
+                      target_row: { type: [integer, "null"] }
+                      files:
+                        type: array
+                        items: { type: string }
+                products:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      row: { type: integer }
+                      article: { type: string }
+                      name: { type: string }
     ManualEdit:
       type: object
       required: [key, value]
       properties:
         key:
           type: string
+        field:
+          type: string
+          enum: [quantity, target_row, tyumen_share, confirm_unmatched]
+          description: Field for workbook workflows. Keep key empty for tyumen_share and confirm_unmatched.
         value:
           type: string
         comment:
@@ -2576,7 +2645,7 @@ components:
           type: string
         role:
           type: string
-          enum: [source, blank]
+          enum: [source, blank, blank-home, blank-proff, warehouse, invoice]
         name:
           type: string
         content_type:

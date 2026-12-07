@@ -7,6 +7,9 @@ import (
 	"path"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"order-fill/backend/pkg/grpcutil"
 	commonv1 "order-fill/backend/proto/gen/go/orderfill/common/v1"
 	filesv1 "order-fill/backend/proto/gen/go/orderfill/files/v1"
@@ -54,11 +57,39 @@ func (j Jobs) ctx(ctx context.Context) context.Context {
 
 func (j Jobs) MarkProcessing(ctx context.Context, jobID string, _ time.Time) error {
 	_, err := j.API.UpdateProgress(j.ctx(ctx), &jobsv1.UpdateProgressRequest{JobId: jobID, Status: "processing", Message: "processing"})
-	return err
+	return jobStageError(err)
 }
 
 func (j Jobs) MarkFailed(ctx context.Context, jobID string, _ string, message string, _ time.Time) error {
 	_, err := j.API.FailJob(j.ctx(ctx), &jobsv1.FailJobRequest{JobId: jobID, ErrorMessage: message})
+	return err
+}
+
+func (j Jobs) CheckWorkbookFinalize(ctx context.Context, jobID string, finalizeAttempt int64) error {
+	_, err := j.API.UpdateProgress(j.ctx(ctx), &jobsv1.UpdateProgressRequest{
+		JobId: jobID, Status: "finalizing", FinalizeAttemptMicros: finalizeAttempt,
+	})
+	return jobStageError(err)
+}
+
+func (j Jobs) RejectWorkbookEdits(ctx context.Context, jobID string, finalizeAttempt int64, message string) error {
+	_, err := j.API.UpdateProgress(j.ctx(ctx), &jobsv1.UpdateProgressRequest{
+		JobId: jobID, Status: "needs_review", Message: message, FinalizeAttemptMicros: finalizeAttempt,
+	})
+	return jobStageError(err)
+}
+
+func (j Jobs) SaveWorkbookResult(ctx context.Context, jobID string, finalizeAttempt int64, outputs []port.OutputFile) error {
+	_, err := j.API.CompleteJob(j.ctx(ctx), &jobsv1.CompleteJobRequest{
+		JobId: jobID, Files: jobOutputFiles(jobID, outputs), FinalizeAttemptMicros: finalizeAttempt,
+	})
+	return jobStageError(err)
+}
+
+func jobStageError(err error) error {
+	if status.Code(err) == codes.AlreadyExists {
+		return port.ErrStaleJobStage
+	}
 	return err
 }
 
@@ -70,6 +101,18 @@ func (j Jobs) SaveResult(ctx context.Context, jobID string, status string, outpu
 	if err := j.Files.Put(ctx, "jobs/"+jobID+"/outputs.json", "application/json", listed); err != nil {
 		return err
 	}
+	if status == "completed" {
+		_, _ = j.API.UpdateProgress(j.ctx(ctx), &jobsv1.UpdateProgressRequest{JobId: jobID, Status: "finalizing"})
+	}
+	req := &jobsv1.CompleteJobRequest{JobId: jobID, Files: jobOutputFiles(jobID, outputs)}
+	if raw, err := j.Files.Get(ctx, "jobs/"+jobID+"/report.json"); err == nil {
+		req.Summary, req.Rows = completeReport(raw)
+	}
+	_, err = j.API.CompleteJob(j.ctx(ctx), req)
+	return err
+}
+
+func jobOutputFiles(jobID string, outputs []port.OutputFile) []*jobsv1.FileRef {
 	files := make([]*jobsv1.FileRef, 0, len(outputs))
 	for _, out := range outputs {
 		files = append(files, &jobsv1.FileRef{
@@ -77,15 +120,7 @@ func (j Jobs) SaveResult(ctx context.Context, jobID string, status string, outpu
 			Name: out.Name, ContentType: out.ContentType,
 		})
 	}
-	if status == "completed" {
-		_, _ = j.API.UpdateProgress(j.ctx(ctx), &jobsv1.UpdateProgressRequest{JobId: jobID, Status: "finalizing"})
-	}
-	req := &jobsv1.CompleteJobRequest{JobId: jobID, Files: files}
-	if raw, err := j.Files.Get(ctx, "jobs/"+jobID+"/report.json"); err == nil {
-		req.Summary, req.Rows = completeReport(raw)
-	}
-	_, err = j.API.CompleteJob(j.ctx(ctx), req)
-	return err
+	return files
 }
 
 func (j Jobs) Outputs(ctx context.Context, jobID string) ([]port.OutputFile, error) {

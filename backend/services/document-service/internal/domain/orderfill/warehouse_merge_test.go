@@ -3,6 +3,7 @@ package orderfill
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -17,6 +18,57 @@ func tyumenLocationGrid(month string, rows ...[]string) [][]string {
 		{"Артикул", "Товар", "Количество", "Количество", "Сумма выручки", "% выручки", "Кумулятивный %", "Категория", "Среднее в месяц", "Количество прошлый период", "Целевой запас", "Рекомендуемый заказ", "Остаток", "В пути", "Заказано по факту", "Комментарий"},
 	}
 	return append(grid, rows...)
+}
+
+func tyumenMonthlyLocationGrid(months []string, sales []int) [][]string {
+	product := append([]string{"A1", "Крем"}, intSalesToStrings(sales)...)
+	return tyumenMonthlyLocationGridRows(months, [][]string{product})
+}
+
+func intSalesToStrings(sales []int) []string {
+	values := make([]string, len(sales))
+	for index, quantity := range sales {
+		values[index] = strconv.Itoa(quantity)
+	}
+	return values
+}
+
+func tyumenMonthlyLocationGridRows(months []string, products [][]string) [][]string {
+	upper := []string{"", ""}
+	upper = append(upper, months...)
+	upper = append(upper, "Итого")
+	header := []string{"Артикул", "Товар"}
+	for range months {
+		header = append(header, "Количество")
+	}
+	header = append(header,
+		"Количество", "Сумма выручки", "% выручки", "Кумулятивный %", "Категория",
+		"Среднее в месяц", "Количество прошлый период", "Целевой запас",
+		"Рекомендуемый заказ", "Остаток", "В пути", "Заказано по факту", "Комментарий",
+	)
+	grid := [][]string{
+		{"Период: 01.08.2025 - 31.07.2026"},
+		{"Прошлый период: 01.08.2025 - 31.10.2025"},
+		upper,
+		header,
+	}
+	for _, product := range products {
+		row := append([]string(nil), product...)
+		total := 0
+		for _, quantity := range row[2:] {
+			parsed, err := strconv.Atoi(quantity)
+			if err != nil {
+				panic(err)
+			}
+			total += parsed
+		}
+		row = append(row,
+			strconv.Itoa(total), strconv.Itoa(total*10), "100", "100", "A",
+			"1", "0", "1", "1", "2", "0", "", "",
+		)
+		grid = append(grid, row)
+	}
+	return grid
 }
 
 func TestMergeTyumenSourcesSumsLocationsAndKeepsUniqueRows(t *testing.T) {
@@ -59,6 +111,131 @@ func TestMergeTyumenSourcesRejectsDifferentSalesMonths(t *testing.T) {
 	_, err := MergeTyumenSources(office, warehouse, "2026-09", brand.Rule("angiopharm"))
 	if !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("error = %v, want ErrInvalidInput", err)
+	}
+}
+
+func TestMergeTyumenSourcesAlignsSalesByMonth(t *testing.T) {
+	tests := []struct {
+		name            string
+		officeMonths    []string
+		officeSales     []int
+		warehouseMonths []string
+		warehouseSales  []int
+		wantMonths      []string
+		wantSales       []string
+	}{
+		{
+			name:            "office template fills omitted and reordered warehouse months with zero",
+			officeMonths:    []string{"Июль 2025", "Август 2025", "Сентябрь 2025"},
+			officeSales:     []int{10, 20, 30},
+			warehouseMonths: []string{"Сентябрь 2025", "Июль 2025"},
+			warehouseSales:  []int{3, 1},
+			wantMonths:      []string{"Июль 2025", "Август 2025", "Сентябрь 2025"},
+			wantSales:       []string{"11", "20", "33"},
+		},
+		{
+			name:            "warehouse template keeps its wider reordered month range",
+			officeMonths:    []string{"Июль 2025", "Август 2025"},
+			officeSales:     []int{10, 20},
+			warehouseMonths: []string{"Сентябрь 2025", "Август 2025", "Июль 2025"},
+			warehouseSales:  []int{3, 4, 1},
+			wantMonths:      []string{"Сентябрь 2025", "Август 2025", "Июль 2025"},
+			wantSales:       []string{"3", "24", "11"},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			office := newFakeWorkbook("Заказ", tyumenMonthlyLocationGrid(test.officeMonths, test.officeSales))
+			warehouse := newFakeWorkbook("Заказ", tyumenMonthlyLocationGrid(test.warehouseMonths, test.warehouseSales))
+
+			merged, err := MergeTyumenSources(office, warehouse, "2026-09", brand.Rule("angiopharm"))
+			if err != nil {
+				t.Fatalf("merge Tyumen locations: %v", err)
+			}
+			sheet, _ := merged.Sheet("Заказ")
+			for index, month := range test.wantMonths {
+				column := index + 3
+				if got := sheet.Value(3, column); got != month {
+					t.Errorf("month in column %d = %q, want %q", column, got, month)
+				}
+				if got := sheet.Value(5, column); got != test.wantSales[index] {
+					t.Errorf("sales for %s = %q, want %q", month, got, test.wantSales[index])
+				}
+			}
+		})
+	}
+}
+
+func TestMergeTyumenSourcesKeepsOfficeRowsWhenOfficeTemplateIsWider(t *testing.T) {
+	months := []string{"Июль 2025", "Август 2025", "Сентябрь 2025"}
+	office := newFakeWorkbook("Заказ", tyumenMonthlyLocationGridRows(months, [][]string{
+		{"A1", "Крем", "10", "20", "30"},
+		{"A2", "Гель", "1", "2", "3"},
+	}))
+	warehouse := newFakeWorkbook("Заказ", tyumenMonthlyLocationGridRows(months[:2], [][]string{
+		{"A2", "Гель", "4", "5"},
+		{"A1", "Крем", "6", "7"},
+	}))
+
+	merged, err := MergeTyumenSources(office, warehouse, "2026-09", brand.Rule("angiopharm"))
+	if err != nil {
+		t.Fatalf("merge Tyumen locations: %v", err)
+	}
+	sheet, _ := merged.Sheet("Заказ")
+	for row, want := range map[int]string{5: "A1", 6: "A2"} {
+		if got := sheet.Value(row, 1); got != want {
+			t.Errorf("article in office template row %d = %q, want %q", row, got, want)
+		}
+	}
+	for row, want := range map[int][]string{
+		5: {"16", "27", "30"},
+		6: {"5", "7", "3"},
+	} {
+		for index, expected := range want {
+			if got := sheet.Value(row, index+3); got != expected {
+				t.Errorf("sales in office template row %d, month %s = %q, want %q", row, months[index], got, expected)
+			}
+		}
+	}
+}
+
+func TestMergeTyumenSourcesRejectsDisjointOrAmbiguousSalesMonths(t *testing.T) {
+	tests := []struct {
+		name            string
+		officeMonths    []string
+		warehouseMonths []string
+	}{
+		{
+			name:            "disjoint month ranges",
+			officeMonths:    []string{"Июль 2025", "Август 2025"},
+			warehouseMonths: []string{"Сентябрь 2025", "Октябрь 2025"},
+		},
+		{
+			name:            "duplicate normalized month header",
+			officeMonths:    []string{"Август 2025", " АВГУСТ   2025 "},
+			warehouseMonths: []string{"Август 2025"},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			officeSales := make([]int, len(test.officeMonths))
+			warehouseSales := make([]int, len(test.warehouseMonths))
+			for index := range officeSales {
+				officeSales[index] = 1
+			}
+			for index := range warehouseSales {
+				warehouseSales[index] = 1
+			}
+			office := newFakeWorkbook("Заказ", tyumenMonthlyLocationGrid(test.officeMonths, officeSales))
+			warehouse := newFakeWorkbook("Заказ", tyumenMonthlyLocationGrid(test.warehouseMonths, warehouseSales))
+
+			_, err := MergeTyumenSources(office, warehouse, "2026-09", brand.Rule("angiopharm"))
+			if !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("error = %v, want ErrInvalidInput", err)
+			}
+		})
 	}
 }
 

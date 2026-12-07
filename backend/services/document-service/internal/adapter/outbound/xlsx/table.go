@@ -11,13 +11,34 @@ import (
 )
 
 func (c codec) NewTable(sheetName string, headers []string, rows [][]any) (spreadsheet.Workbook, error) {
+	return c.NewTableWithWidths(sheetName, headers, rows, nil)
+}
+
+func (c codec) NewTableWithWidths(sheetName string, headers []string, rows [][]any, widths []int) (spreadsheet.Workbook, error) {
 	var sheet bytes.Buffer
-	sheet.WriteString(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews><sheetData>`)
-	writeTableRow(&sheet, 1, stringValues(headers))
+	sheet.WriteString(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`)
+	if len(headers) > 0 {
+		sheet.WriteString(`<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews>`)
+	}
+	if len(widths) > 0 {
+		sheet.WriteString("<cols>")
+		for index, width := range widths {
+			fmt.Fprintf(&sheet, `<col min="%d" max="%d" width="%d" customWidth="1"/>`, index+1, index+1, width)
+		}
+		sheet.WriteString("</cols>")
+	}
+	sheet.WriteString("<sheetData>")
+	if len(headers) > 0 {
+		writeTableRow(&sheet, 1, stringValues(headers))
+	}
 	for index, row := range rows {
 		writeTableRow(&sheet, index+2, row)
 	}
-	sheet.WriteString(`</sheetData><autoFilter ref="A1:` + spreadsheet.ColumnName(len(headers)) + strconv.Itoa(len(rows)+1) + `"/><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>`)
+	sheet.WriteString("</sheetData>")
+	if len(headers) > 0 {
+		sheet.WriteString(`<autoFilter ref="A1:` + spreadsheet.ColumnName(len(headers)) + strconv.Itoa(len(rows)+1) + `"/>`)
+	}
+	sheet.WriteString(`<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>`)
 
 	var content bytes.Buffer
 	archive := zip.NewWriter(&content)
@@ -49,6 +70,8 @@ func writeTableRow(out *bytes.Buffer, rowNumber int, values []any) {
 	for index, value := range values {
 		ref := spreadsheet.ColumnName(index+1) + strconv.Itoa(rowNumber)
 		switch typed := value.(type) {
+		case nil:
+			continue
 		case int:
 			fmt.Fprintf(out, `<c r="%s"><v>%d</v></c>`, ref, typed)
 		case float64:

@@ -49,6 +49,7 @@ func MergeTyumenSources(office, warehouse spreadsheet.Workbook, orderMonth strin
 	}
 	warehouseCalculation := detectCalculationColumns(warehouseDetection)
 	warehouseHasSales := warehouseCalculation != nil
+	warehouseMonths := map[string]int{}
 	if warehouseHasSales {
 		if _, err := ValidateSourcePeriods(warehouse, orderMonth); err != nil {
 			return nil, fmt.Errorf("таблица склада доставки: %w", err)
@@ -56,9 +57,18 @@ func MergeTyumenSources(office, warehouse spreadsheet.Workbook, orderMonth strin
 		if max(1, detectDeliveryWeeks(office)) != max(1, detectDeliveryWeeks(warehouse)) {
 			return nil, fmt.Errorf("%w: срок поставки в таблицах офиса и склада различается", ErrInvalidInput)
 		}
-		if !sameSalesMonths(officeDetection, *officeCalculation, warehouseDetection, *warehouseCalculation) {
-			return nil, fmt.Errorf("%w: месяцы продаж в таблицах офиса и склада не совпадают", ErrInvalidInput)
+		warehouseMonths, err = salesMonthColumns(warehouseDetection, *warehouseCalculation)
+		if err != nil {
+			return nil, err
 		}
+	}
+	officeMonths, err := salesMonthColumns(officeDetection, *officeCalculation)
+	if err != nil {
+		return nil, err
+	}
+	useWarehouseTemplate := warehouseHasSales && salesMonthsCover(warehouseMonths, officeMonths)
+	if warehouseHasSales && !useWarehouseTemplate && !salesMonthsCover(officeMonths, warehouseMonths) {
+		return nil, fmt.Errorf("%w: месяцы продаж складов не входят в одну общую шкалу", ErrInvalidInput)
 	}
 	for _, detection := range []Detection{officeDetection, warehouseDetection} {
 		for column := 1; column <= detection.Sheet.Bounds().MaxColumn; column++ {
@@ -96,7 +106,7 @@ func MergeTyumenSources(office, warehouse spreadsheet.Workbook, orderMonth strin
 		return nil, err
 	}
 	output, target, calculation := office, officeDetection, *officeCalculation
-	if warehouseHasSales {
+	if useWarehouseTemplate {
 		output, target, calculation = warehouse, warehouseDetection, *warehouseCalculation
 	}
 	nextRow := target.Sheet.Bounds().MaxRow
@@ -118,9 +128,9 @@ func MergeTyumenSources(office, warehouse spreadsheet.Workbook, orderMonth strin
 	for _, key := range keys {
 		a, b := officeRows.byKey[key], warehouseRows.byKey[key]
 		row := 0
-		if warehouseHasSales && b != nil {
+		if useWarehouseTemplate && b != nil {
 			row = b.row
-		} else if !warehouseHasSales && a != nil {
+		} else if !useWarehouseTemplate && a != nil {
 			row = a.row
 		}
 		if row == 0 {
@@ -145,8 +155,9 @@ func MergeTyumenSources(office, warehouse spreadsheet.Workbook, orderMonth strin
 		}
 		target.Sheet.SetText(row, target.Columns[ColumnArticle], article)
 		target.Sheet.SetText(row, target.Columns[ColumnName], name)
-		for i, col := range calculation.salesColumns {
-			target.Sheet.SetNumber(row, col, roundTo2(a.number(officeCalculation.salesColumns[i])+b.number(columnAt(warehouseLoose.salesColumns, i))))
+		for _, column := range calculation.salesColumns {
+			month := normalize.NormalizeHeader(target.Sheet.Value(target.HeaderRow-1, column))
+			target.Sheet.SetNumber(row, column, roundTo2(a.number(officeMonths[month])+b.number(warehouseMonths[month])))
 		}
 		for _, cols := range [][3]int{{calculation.revenue, officeCalculation.revenue, warehouseLoose.revenue}, {calculation.previousQuantity, officeCalculation.previousQuantity, warehouseLoose.previousQuantity}, {calculation.totalQuantity, officeCalculation.totalQuantity, warehouseLoose.totalQuantity}} {
 			if cols[0] > 0 {
@@ -198,13 +209,6 @@ func MergeTyumenSources(office, warehouse spreadsheet.Workbook, orderMonth strin
 		}
 	}
 	return output, nil
-}
-
-func columnAt(columns []int, index int) int {
-	if index < len(columns) {
-		return columns[index]
-	}
-	return 0
 }
 
 type locationRow struct {
@@ -327,12 +331,24 @@ func locationCalculationColumns(detection Detection) calculationColumns {
 	return found
 }
 
-func sameSalesMonths(left Detection, leftColumns calculationColumns, right Detection, rightColumns calculationColumns) bool {
-	if len(leftColumns.salesColumns) != len(rightColumns.salesColumns) {
-		return false
+func salesMonthColumns(detection Detection, columns calculationColumns) (map[string]int, error) {
+	months := make(map[string]int, len(columns.salesColumns))
+	for _, column := range columns.salesColumns {
+		month := normalize.NormalizeHeader(detection.Sheet.Value(detection.HeaderRow-1, column))
+		if month == "" {
+			return nil, fmt.Errorf("%w: не удалось определить заголовок месяца продаж", ErrInvalidInput)
+		}
+		if _, exists := months[month]; exists {
+			return nil, fmt.Errorf("%w: заголовок месяца продаж повторяется", ErrInvalidInput)
+		}
+		months[month] = column
 	}
-	for i, col := range leftColumns.salesColumns {
-		if normalize.NormalizeHeader(left.Sheet.Value(left.HeaderRow-1, col)) != normalize.NormalizeHeader(right.Sheet.Value(right.HeaderRow-1, rightColumns.salesColumns[i])) {
+	return months, nil
+}
+
+func salesMonthsCover(full, partial map[string]int) bool {
+	for month := range partial {
+		if _, exists := full[month]; !exists {
 			return false
 		}
 	}

@@ -1,0 +1,10 @@
+Fixture provenance
+
+File: libreoffice-features.xls
+Source: github.com/kardianos/xls v0.1.0, testdata/real/libreoffice-features.xls
+Upstream: https://github.com/kardianos/xls/tree/v0.1.0/testdata/real
+License: Apache-2.0 (upstream repository)
+Created with: LibreOffice Calc (synthetic feature coverage, no commercial data)
+
+The fixture exercises a real BIFF8 compound workbook, cached formula values,
+Unicode strings, dates, merged cells, and multiple worksheets.

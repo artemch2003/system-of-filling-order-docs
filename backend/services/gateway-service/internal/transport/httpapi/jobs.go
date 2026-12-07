@@ -41,32 +41,54 @@ func (a *API) createJob(w http.ResponseWriter, r *http.Request, jobType string) 
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	if jobType == "order_fill" && r.FormValue("mode") == "recalculate" {
-		jobType = "table_recalculate"
-	}
-	ids := make([]string, 0)
-	if jobType == "order_fill" || jobType == "table_recalculate" {
-		uploaded, err := a.uploadParts(r, "source_file", "source", true)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+	defer func() { _ = r.MultipartForm.RemoveAll() }()
+	if jobType == "order_fill" {
+		switch r.FormValue("mode") {
+		case "":
+		case "recalculate":
+			jobType = "table_recalculate"
+		case "warehouse-balance":
+			jobType = "warehouse_balance"
+		case "office-transfer":
+			jobType = "office_transfer"
+		case "transit-invoices":
+			jobType = "transit_invoices"
+		default:
+			writeError(w, http.StatusBadRequest, "bad_request", "unknown order mode")
 			return
 		}
-		ids = append(ids, uploaded...)
-	} else {
+	}
+	ids := make([]string, 0)
+	if jobType == "north_merge" {
 		uploaded, err := a.uploadParts(r, "tyumen_source_file", "source", false)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 			return
 		}
 		ids = append(ids, uploaded...)
+	} else {
+		uploaded, err := a.uploadParts(r, "source_file", "source", true)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+			return
+		}
+		ids = append(ids, uploaded...)
 	}
-	warehouse, err := a.uploadParts(r, "warehouse_file", "warehouse", false)
+	warehouse, err := a.uploadParts(r, "warehouse_file", "warehouse", jobType == "warehouse_balance" || jobType == "office_transfer")
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
 	ids = append(ids, warehouse...)
-	requireDefaultBlanks := jobType != "table_recalculate" && (jobType != "north_merge" || (len(r.MultipartForm.File["blank_home_files"]) == 0 && len(r.MultipartForm.File["blank_proff_files"]) == 0))
+	if jobType == "transit_invoices" {
+		invoices, err := a.uploadParts(r, "invoice_files", "invoice", true)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+			return
+		}
+		ids = append(ids, invoices...)
+	}
+	requireDefaultBlanks := jobType == "order_fill" || (jobType == "north_merge" && len(r.MultipartForm.File["blank_home_files"]) == 0 && len(r.MultipartForm.File["blank_proff_files"]) == 0)
 	blanks, err := a.uploadParts(r, "blank_files", "blank", requireDefaultBlanks)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -178,11 +200,26 @@ func (a *API) listJobs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) getReport(w http.ResponseWriter, r *http.Request) {
-	_, job, ok := a.loadJob(w, r)
+	user, job, ok := a.loadJob(w, r)
 	if !ok {
 		return
 	}
-	raw, err := a.getObjectByKey(r, "jobs/"+job.GetId()+"/report.json")
+	key := "jobs/" + job.GetId() + "/report.json"
+	switch job.GetType() {
+	case "office_transfer", "warehouse_balance", "transit_invoices":
+		files, err := a.Clients.Jobs.ListFiles(a.jobCtx(r, user), &jobsv1.ListFilesRequest{Meta: a.meta(user), JobId: job.GetId()})
+		if err != nil {
+			writeGRPCError(w, "read_report_failed", err)
+			return
+		}
+		for _, file := range files.GetFiles() {
+			if isWorkbookReviewFile(file) && file.GetObjectKey() != "" {
+				key = file.GetObjectKey()
+				break
+			}
+		}
+	}
+	raw, err := a.getObjectByKeyCtx(r.Context(), user, key)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "report was not found")
 		return
@@ -190,6 +227,10 @@ func (a *API) getReport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(raw)
+}
+
+func isWorkbookReviewFile(file *jobsv1.FileRef) bool {
+	return file.GetId() == "workbook-review" && file.GetKind() == "workbook-review"
 }
 
 func (a *API) submitEdits(w http.ResponseWriter, r *http.Request) {
@@ -207,7 +248,7 @@ func (a *API) submitEdits(w http.ResponseWriter, r *http.Request) {
 			Price       float64 `json:"price"`
 		} `json:"budget_pricing"`
 		Edits []struct {
-			Key, Value, Comment string
+			Key, Field, Value, Comment string
 		} `json:"edits"`
 	}
 	if !decodeJSON(w, r, &payload, jobJSONLimit) {
@@ -215,7 +256,7 @@ func (a *API) submitEdits(w http.ResponseWriter, r *http.Request) {
 	}
 	edits := make([]*jobsv1.Edit, 0, len(payload.Edits))
 	for _, edit := range payload.Edits {
-		edits = append(edits, &jobsv1.Edit{RowKey: edit.Key, Value: edit.Value, Comment: edit.Comment})
+		edits = append(edits, &jobsv1.Edit{RowKey: edit.Key, Field: edit.Field, Value: edit.Value, Comment: edit.Comment})
 	}
 	pricing := make([]*jobsv1.BudgetPricing, 0)
 	if payload.BudgetPricing != nil {
@@ -245,6 +286,9 @@ func (a *API) listFiles(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, 0)
 	for _, file := range files.GetFiles() {
+		if isWorkbookReviewFile(file) {
+			continue
+		}
 		if !strings.Contains(file.GetObjectKey(), "/outputs/") && file.GetKind() != "" && !strings.Contains(strings.ToLower(file.GetKind()), "скачать") {
 			continue
 		}
@@ -254,7 +298,7 @@ func (a *API) listFiles(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(out) == 0 {
 		for _, file := range files.GetFiles() {
-			if strings.HasPrefix(file.GetId(), "output-") || strings.Contains(file.GetObjectKey(), "/outputs/") {
+			if !isWorkbookReviewFile(file) && (strings.HasPrefix(file.GetId(), "output-") || strings.Contains(file.GetObjectKey(), "/outputs/")) {
 				out = append(out, presentOutputFile(job.GetId(), file))
 			}
 		}
@@ -286,7 +330,7 @@ func (a *API) downloadFile(w http.ResponseWriter, r *http.Request) {
 	}
 	fileID := r.PathValue("file_id")
 	for _, file := range files.GetFiles() {
-		if file.GetId() != fileID {
+		if file.GetId() != fileID || isWorkbookReviewFile(file) {
 			continue
 		}
 		obj, err := a.Clients.Files.GetObject(r.Context(), &filesv1.GetObjectRequest{Meta: a.meta(user), Key: file.GetObjectKey()})
@@ -316,6 +360,9 @@ func (a *API) downloadArchive(w http.ResponseWriter, r *http.Request) {
 	}
 	objectRefs := make([]string, 0, len(files.GetFiles()))
 	for _, file := range files.GetFiles() {
+		if isWorkbookReviewFile(file) {
+			continue
+		}
 		if !strings.Contains(file.GetObjectKey(), "/outputs/") && !strings.HasPrefix(file.GetId(), "output-") {
 			continue
 		}
@@ -476,6 +523,9 @@ func (a *API) presentJob(ctx context.Context, user User, job *jobsv1.Job) map[st
 	outputs := make([]map[string]any, 0)
 	if files != nil {
 		for _, file := range files.GetFiles() {
+			if isWorkbookReviewFile(file) {
+				continue
+			}
 			item := map[string]any{"id": file.GetId(), "role": file.GetKind(), "name": file.GetName(), "content_type": file.GetContentType(), "size_bytes": 0}
 			if strings.Contains(file.GetObjectKey(), "/outputs/") || strings.HasPrefix(file.GetId(), "output-") {
 				outputs = append(outputs, presentOutputFile(job.GetId(), file))

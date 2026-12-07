@@ -13,6 +13,9 @@ const (
 	TypeOrderFill        Type = "order_fill"
 	TypeNorthMerge       Type = "north_merge"
 	TypeTableRecalculate Type = "table_recalculate"
+	TypeWarehouseBalance Type = "warehouse_balance"
+	TypeOfficeTransfer   Type = "office_transfer"
+	TypeTransitInvoices  Type = "transit_invoices"
 )
 
 type Status string
@@ -34,6 +37,7 @@ const (
 	RoleBlankHome  Role = "blank-home"
 	RoleBlankProff Role = "blank-proff"
 	RoleWarehouse  Role = "warehouse"
+	RoleInvoice    Role = "invoice"
 )
 
 type Job struct {
@@ -95,19 +99,23 @@ type BrandTerms struct {
 
 func ParseType(raw string) (Type, error) {
 	switch Type(raw) {
-	case TypeOrderFill, TypeNorthMerge, TypeTableRecalculate:
+	case TypeOrderFill, TypeNorthMerge, TypeTableRecalculate, TypeWarehouseBalance, TypeOfficeTransfer, TypeTransitInvoices:
 		return Type(raw), nil
 	default:
 		return "", fmt.Errorf("%w: unsupported job type %q", ErrInvalid, raw)
 	}
 }
 
+func (t Type) IsWorkbookTask() bool {
+	return t == TypeWarehouseBalance || t == TypeOfficeTransfer || t == TypeTransitInvoices
+}
+
 func NewJob(id string, jobType Type, ownerUserID, companyID string, mode MatchingMode, now time.Time, files []FileRef) (Job, error) {
 	if strings.TrimSpace(id) == "" {
 		return Job{}, fmt.Errorf("%w: job id is required", ErrInvalid)
 	}
-	if jobType != TypeOrderFill && jobType != TypeNorthMerge && jobType != TypeTableRecalculate {
-		return Job{}, fmt.Errorf("%w: unsupported job type %q", ErrInvalid, jobType)
+	if _, err := ParseType(string(jobType)); err != nil {
+		return Job{}, err
 	}
 	if strings.TrimSpace(ownerUserID) == "" || strings.TrimSpace(companyID) == "" {
 		return Job{}, fmt.Errorf("%w: job owner is required", ErrInvalid)
@@ -140,16 +148,23 @@ func ValidateUploads(jobType Type, uploads []UploadMeta) error {
 	blanks := 0
 	sources := 0
 	warehouses := 0
+	invoices := 0
 	seen := map[string]struct{}{}
 	for _, upload := range uploads {
 		if strings.TrimSpace(upload.Name) == "" {
 			return fmt.Errorf("%w: file name is required", ErrInvalid)
 		}
-		if !hasWorkbookExtension(upload.Name) {
-			return fmt.Errorf("%w: file %q must be .xlsx or .xlsm", ErrInvalid, upload.Name)
+		extension := strings.ToLower(path.Ext(upload.Name))
+		isInvoice := jobType == TypeTransitInvoices && upload.Role == RoleInvoice
+		supportedFormat := hasWorkbookExtension(upload.Name) || isInvoice && extension == ".pdf"
+		if !supportedFormat {
+			if isInvoice {
+				return fmt.Errorf("%w: счёт «%s» должен быть в формате PDF, XLSX, XLSM или XLS", ErrInvalid, upload.Name)
+			}
+			return fmt.Errorf("%w: file %q must be .xlsx or .xlsm or .xls", ErrInvalid, upload.Name)
 		}
 		key := strings.ToLower(strings.TrimSpace(upload.Name))
-		if _, dup := seen[key]; dup {
+		if _, dup := seen[key]; dup && !jobType.IsWorkbookTask() {
 			return fmt.Errorf("%w: файл %q загружен дважды", ErrInvalid, upload.Name)
 		}
 		seen[key] = struct{}{}
@@ -160,6 +175,11 @@ func ValidateUploads(jobType Type, uploads []UploadMeta) error {
 			sources++
 		case RoleWarehouse:
 			warehouses++
+		case RoleInvoice:
+			if jobType != TypeTransitInvoices {
+				return fmt.Errorf("%w: счета можно загрузить только в режиме «Товар в пути»", ErrInvalid)
+			}
+			invoices++
 		default:
 			return fmt.Errorf("%w: unsupported file role %q", ErrInvalid, upload.Role)
 		}
@@ -187,6 +207,14 @@ func ValidateUploads(jobType Type, uploads []UploadMeta) error {
 		if sources != 1 || blanks != 0 {
 			return fmt.Errorf("%w: пересчёт принимает одну таблицу продаж и необязательный склад без бланка", ErrInvalid)
 		}
+	case TypeWarehouseBalance, TypeOfficeTransfer:
+		if sources != 1 || warehouses != 1 || blanks != 0 {
+			return fmt.Errorf("%w: для перемещения загрузите две таблицы разных складов", ErrInvalid)
+		}
+	case TypeTransitInvoices:
+		if sources != 1 || invoices < 1 || blanks != 0 || warehouses != 0 {
+			return fmt.Errorf("%w: загрузите исходную таблицу ANGIOPHARM и оплаченные счета", ErrInvalid)
+		}
 	case TypeNorthMerge:
 		if blanks == 0 {
 			return fmt.Errorf("%w: blank_files is required", ErrInvalid)
@@ -208,7 +236,7 @@ func SafeFileName(value string) string {
 
 func hasWorkbookExtension(name string) bool {
 	lower := strings.ToLower(strings.TrimSpace(name))
-	return strings.HasSuffix(lower, ".xlsx") || strings.HasSuffix(lower, ".xlsm")
+	return strings.HasSuffix(lower, ".xlsx") || strings.HasSuffix(lower, ".xlsm") || strings.HasSuffix(lower, ".xls")
 }
 
 func (j Job) CanAcceptEdits() bool {

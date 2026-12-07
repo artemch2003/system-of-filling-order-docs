@@ -58,6 +58,20 @@ func (s *Store) Update(_ context.Context, job domain.Job) error {
 	return nil
 }
 
+func (s *Store) UpdateCurrent(_ context.Context, job domain.Job, previousUpdate time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	current, ok := s.jobs[job.ID]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	if !current.UpdatedAt.Equal(previousUpdate) {
+		return domain.ErrConflict
+	}
+	s.jobs[job.ID] = job
+	return nil
+}
+
 func (s *Store) CompareAndSwapStatus(_ context.Context, id string, from, to domain.Status, updatedAt time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

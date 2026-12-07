@@ -15,7 +15,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 go build -o /out/app ./cmd/${BIN}
 
 FROM mirror.gcr.io/library/alpine:3.22
-RUN apk add --no-cache wget
+RUN apk add --no-cache wget poppler-utils
 RUN adduser -D -u 10001 app
 COPY --from=build /out/app /usr/local/bin/app
 USER app

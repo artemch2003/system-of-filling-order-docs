@@ -153,7 +153,7 @@ func (s *Server) CompleteJob(ctx context.Context, req *jobsv1.CompleteJobRequest
 			Article: row.GetArticle(), Name: row.GetName(), Reasons: append([]string{}, row.GetReasons()...),
 		})
 	}
-	if err := s.svc.Complete(ctx, req.GetJobId(), report, files); err != nil {
+	if err := s.svc.Complete(ctx, req.GetJobId(), report, files, req.GetFinalizeAttemptMicros()); err != nil {
 		return nil, toStatus(err)
 	}
 	return &jobsv1.CompleteJobResponse{}, nil
@@ -227,7 +227,7 @@ func (s *Server) UpdateProgress(ctx context.Context, req *jobsv1.UpdateProgressR
 	if err := s.requireWorker(ctx); err != nil {
 		return nil, toStatus(err)
 	}
-	if err := s.svc.UpdateProgress(ctx, req.GetJobId(), domain.Status(req.GetStatus()), req.GetMessage(), req.GetProgress()); err != nil {
+	if err := s.svc.UpdateProgress(ctx, req.GetJobId(), domain.Status(req.GetStatus()), req.GetMessage(), req.GetProgress(), req.GetFinalizeAttemptMicros()); err != nil {
 		return nil, toStatus(err)
 	}
 	return &jobsv1.UpdateProgressResponse{}, nil

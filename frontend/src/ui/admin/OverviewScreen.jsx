@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { listAudit, listJobs, listStatus } from "../../api/auth.js";
 import { brandLabel } from "../../features/brands/brandPresentation.js";
+import { jobTypeLabel } from "../../features/jobs/workbookTasks.js";
 import { formatSessionWhen } from "../../features/auth/session.js";
 import { accessAuditEvents } from "../../features/ops/auditPresentation.js";
 import { presentStatus, statusHeadline } from "../../features/ops/statusPresentation.js";
@@ -77,7 +78,7 @@ export function OverviewScreen({ onOpen, companyId = "" }) {
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-[14px] font-medium">
-                      {job.type === "north_merge" ? "Север" : "Бланк"} · {brandLabel(job.brand)}
+                      {jobTypeLabel(job.type)} · {brandLabel(job.brand)}
                     </span>
                     <span className="mt-0.5 block truncate text-[13px] text-[var(--color-ink-faint)]">
                       {job.created_by_login || "—"}

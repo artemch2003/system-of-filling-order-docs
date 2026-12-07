@@ -2,6 +2,7 @@ import { jobStatusText, reportSummaryFromRows } from "../report/reportModel.js";
 import { userFacingError } from "../help/errors.js";
 import { initialEditState } from "../order/reviewEdits.js";
 import { getJob, getJobReport, listJobFiles } from "../../api/jobs.js";
+import { isWorkbookTask } from "./workbookTasks.js";
 
 const MISSING_REPORT_ERROR = "Отчёт по этой выгрузке не сохранился. Сверку открыть нельзя.";
 
@@ -15,6 +16,7 @@ export function resumeStage(resume) {
 function brokenResume(job, error) {
   return {
     jobId: job.id,
+    type: job.type,
     brand: job.brand,
     month: job.order_month,
     status: job.status,
@@ -55,6 +57,7 @@ export async function runOrderFillJob({ api, command, onStatus = () => {} }) {
 
 export async function loadOrderResume(jobId, api = { getJob, getJobReport, listJobFiles }) {
   const job = await api.getJob(jobId);
+  const workbook = isWorkbookTask(job.type);
   if (job.status === "failed") {
     return brokenResume(job, job.error?.message || "");
   }
@@ -62,10 +65,14 @@ export async function loadOrderResume(jobId, api = { getJob, getJobReport, listJ
   if (!report && job.status === "needs_review") {
     return brokenResume(job, job.error?.message || MISSING_REPORT_ERROR);
   }
-  const files = job.status === "completed" ? await api.listJobFiles(jobId).catch(() => ({ files: [] })) : { files: [] };
+  const canHaveOutputs = job.status === "completed" || (workbook && job.status === "needs_review");
+  const files = canHaveOutputs ? await api.listJobFiles(jobId).catch(() => ({ files: [] })) : { files: [] };
   const rows = report?.rows || [];
   return {
     jobId: job.id,
+    type: job.type,
+    workbookTask: report?.workbook_task,
+    workbookError: workbook ? job.error?.message : undefined,
     brand: job.brand,
     month: job.order_month,
     status: job.status,

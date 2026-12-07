@@ -71,6 +71,9 @@ func (u *ProcessJob) Handle(ctx context.Context, message port.JobMessage) error 
 	default:
 		err = u.process(ctx, message)
 	}
+	if errors.Is(err, port.ErrStaleJobStage) {
+		return nil
+	}
 	if err == nil {
 		duration := millisSince(startedAt, u.now())
 		if u.metrics != nil {
@@ -103,6 +106,19 @@ func (u *ProcessJob) Handle(ctx context.Context, message port.JobMessage) error 
 		"error_code", code,
 		"error", err,
 	)
+	if isWorkbookTask(message.Type) {
+		if code != "invalid_input" {
+			// Leave the stage active. A pending Redis message can retry it.
+			return err
+		}
+		if message.Stage == port.StageFinalize {
+			rejectErr := u.jobs.RejectWorkbookEdits(ctx, message.JobID, message.FinalizeAttemptMicros, userMessage(err))
+			if rejectErr != nil && !errors.Is(rejectErr, port.ErrStaleJobStage) {
+				return fmt.Errorf("return workbook task to review: %w", rejectErr)
+			}
+			return nil
+		}
+	}
 	if markErr := u.jobs.MarkFailed(ctx, message.JobID, code, userMessage(err), u.now()); markErr != nil {
 		return fmt.Errorf("mark job failed: %w (original error: %v)", markErr, err)
 	}
@@ -123,6 +139,9 @@ func (u *ProcessJob) process(ctx context.Context, message port.JobMessage) error
 	}
 	if message.Type == "table_recalculate" {
 		return u.processTable(ctx, message, progress)
+	}
+	if isWorkbookTask(message.Type) {
+		return u.processWorkbookTask(ctx, message, progress)
 	}
 	if message.Type != "order_fill" {
 		return fmt.Errorf("%w: тип задачи %q пока не поддерживается сервисом", orderfill.ErrInvalidInput, message.Type)
@@ -218,6 +237,11 @@ func (u *ProcessJob) process(ctx context.Context, message port.JobMessage) error
 	detectedBrand, orderMonth, rule, err := u.resolveIdentity(ctx, sourceLoaded.workbook, blankName)
 	if err != nil {
 		return err
+	}
+	for _, file := range blankInputs {
+		if detectedBrand != "novacutan" && strings.HasSuffix(strings.ToLower(file.Name), ".xls") {
+			return fmt.Errorf("%w: откройте бланк «%s» в Excel, сохраните его как .xlsx и загрузите снова", orderfill.ErrInvalidInput, file.Name)
+		}
 	}
 	if err := u.jobs.SetIdentity(ctx, message.JobID, detectedBrand, orderMonth, u.now()); err != nil {
 		return fmt.Errorf("save detected brand: %w", err)
@@ -364,6 +388,12 @@ func companyBrandTerms(items []port.BrandTerms) []orderfill.CompanyBrandTerms {
 func (u *ProcessJob) finalize(ctx context.Context, message port.JobMessage) error {
 	if message.Type == "north_merge" {
 		return u.finalizeNorth(ctx, message)
+	}
+	if isWorkbookTask(message.Type) {
+		if err := u.jobs.CheckWorkbookFinalize(ctx, message.JobID, message.FinalizeAttemptMicros); err != nil {
+			return fmt.Errorf("check workbook finalization: %w", err)
+		}
+		return u.finalizeWorkbookTask(ctx, message)
 	}
 	progress := newJobProgress(u.jobs, message.JobID, u.now)
 	progress.Set(ctx, 0.1, "Готовлю файлы")
@@ -555,6 +585,20 @@ func (u *ProcessJob) loadWorkbook(ctx context.Context, key string, report func(f
 	if err != nil {
 		return nil, fmt.Errorf("read input %s: %w", key, err)
 	}
+	return u.decodeWorkbook(content, key, report)
+}
+
+func (u *ProcessJob) decodeWorkbook(content []byte, key string, report func(float64)) (spreadsheet.Workbook, error) {
+	if strings.HasSuffix(strings.ToLower(key), ".xls") {
+		workbook, err := spreadsheet.LoadInput(u.codec, content, key)
+		if err != nil {
+			return nil, fmt.Errorf("%w: не удалось открыть таблицу в формате XLS. Проверьте, что файл читается в Excel", orderfill.ErrInvalidInput)
+		}
+		if report != nil {
+			report(1)
+		}
+		return workbook, nil
+	}
 	if loader, ok := u.codec.(spreadsheet.ProgressCodec); ok {
 		workbook, err := loader.LoadWithProgress(content, report)
 		if err != nil {
@@ -617,18 +661,26 @@ func (u *ProcessJob) writePreview(ctx context.Context, jobID string, fileID stri
 }
 
 func (u *ProcessJob) saveWorkbook(ctx context.Context, jobID string, workbook spreadsheet.Workbook, name string, label string) (port.OutputFile, error) {
+	return u.saveWorkbookAt(ctx, "jobs/"+jobID+"/outputs", workbook, name, label)
+}
+
+func (u *ProcessJob) saveWorkbookAt(ctx context.Context, directory string, workbook spreadsheet.Workbook, name string, label string) (port.OutputFile, error) {
 	content, err := workbook.Save()
 	if err != nil {
 		return port.OutputFile{}, fmt.Errorf("serialize %s: %w", name, err)
 	}
-	key := fmt.Sprintf("jobs/%s/outputs/%s", jobID, name)
-	if err := u.storage.Put(ctx, key, workbookContentType, content); err != nil {
+	key := directory + "/" + name
+	contentType := workbookContentType
+	if strings.HasSuffix(strings.ToLower(name), ".xlsm") {
+		contentType = "application/vnd.ms-excel.sheet.macroEnabled.12"
+	}
+	if err := u.storage.Put(ctx, key, contentType, content); err != nil {
 		return port.OutputFile{}, fmt.Errorf("store %s: %w", name, err)
 	}
 	return port.OutputFile{
 		Label:       label,
 		Name:        name,
-		ContentType: workbookContentType,
+		ContentType: contentType,
 		SizeBytes:   int64(len(content)),
 		StorageKey:  key,
 	}, nil

@@ -11,6 +11,7 @@ import {
 import { blankSlotsForSource, brandLabel } from "../../features/brands/brandPresentation.js";
 import { resumeStage, runOrderFillJob } from "../../features/jobs/orderJobWorkflow.js";
 import { sameSelectedFile } from "../../features/jobs/uploadCopy.js";
+import { isWorkbookTask } from "../../features/jobs/workbookTasks.js";
 import { formatOrderMonthLabel } from "../../features/order/monthPolicy.js";
 import { collectReviewEdits, downloadBlockerKeys, hasManualDeviations, initialEditState, patchEdit, rowKey, validateReviewEdits } from "../../features/order/reviewEdits.js";
 import { needsEditResubmit } from "../../features/preview/previewEdits.js";
@@ -27,6 +28,7 @@ import { FillStage } from "./FillStage.jsx";
 import { PreviewStage } from "./PreviewStage.jsx";
 import { CommentGate } from "./review/CommentGate.jsx";
 import { UploadStage } from "./SetupUpload.jsx";
+import { WorkbookModeButtons, WorkbookTasks } from "./WorkbookTasks.jsx";
 
 function triggerDownload(url, fileName) {
   const anchor = document.createElement("a");
@@ -45,6 +47,7 @@ function triggerBlobDownload(blob, fileName) {
 
 export function OrderFillApp({ companyId, canSelectCompany = false, resumeJob, onHome, onHelp, onStage, onJobReady, embedded = false }) {
   const [stage, setStage] = useState(resumeStage(resumeJob));
+  const [workbookMode, setWorkbookMode] = useState(isWorkbookTask(resumeJob?.type) ? resumeJob.type : "");
   const [brand, setBrand] = useState(resumeJob?.brand || "");
   const [month, setMonth] = useState(resumeJob?.month || "");
   const [recalculate, setRecalculate] = useState(false);
@@ -75,6 +78,7 @@ export function OrderFillApp({ companyId, canSelectCompany = false, resumeJob, o
   const [leaveUploadConfirm, setLeaveUploadConfirm] = useState(false);
   const [acknowledgedDuplicates, setAcknowledgedDuplicates] = useState(() => new Set());
   const acknowledgedKeysRef = useRef(new Set());
+  const mounted = useRef(false);
 
   function rememberAcknowledgedKeys(keys = new Set()) {
     const next = keys instanceof Set ? keys : new Set(keys);
@@ -94,6 +98,11 @@ export function OrderFillApp({ companyId, canSelectCompany = false, resumeJob, o
   useEffect(() => {
     onStage?.(stage);
   }, [stage, onStage]);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   const monthLabel = formatOrderMonthLabel(month);
   const uploadSlots = blankSlotsForSource(sourceFile?.name);
@@ -155,6 +164,7 @@ export function OrderFillApp({ companyId, canSelectCompany = false, resumeJob, o
           setProgress((prev) => (prev === next ? prev : next));
         },
       });
+      if (!mounted.current) return;
       setJobId(result.jobId);
       onJobReady?.(result.jobId);
       setBrand(result.job?.brand || "");
@@ -346,6 +356,14 @@ export function OrderFillApp({ companyId, canSelectCompany = false, resumeJob, o
     }
   }
 
+  if (workbookMode) {
+    return (
+      <div className="flex h-full flex-col bg-[var(--color-ground)]">
+        <WorkbookTasks key={workbookMode} mode={workbookMode} onModeChange={setWorkbookMode} resume={resumeJob} onHome={onHome} onDownload={triggerBlobDownload} onJobReady={onJobReady} />
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-full flex-col bg-[var(--color-ground)]">
       {!embedded ? (
@@ -358,6 +376,7 @@ export function OrderFillApp({ companyId, canSelectCompany = false, resumeJob, o
           onHelp={onHelp}
         />
       ) : null}
+      {stage === "upload" ? <WorkbookModeButtons mode="" onChange={setWorkbookMode} disabled={processing} /> : null}
       {stage !== "failed" ? (
       <StageRail
         stage={stage}

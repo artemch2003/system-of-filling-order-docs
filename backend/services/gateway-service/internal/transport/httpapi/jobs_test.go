@@ -185,3 +185,86 @@ func TestCreateOrderFillRejectsNonWorkbookAsBadRequest(t *testing.T) {
 		t.Fatalf("body=%s", rec.Body.String())
 	}
 }
+
+type workbookReviewJobs struct {
+	jobsv1.JobServiceClient
+	files []*jobsv1.FileRef
+}
+
+func (c workbookReviewJobs) GetJob(context.Context, *jobsv1.GetJobRequest, ...grpc.CallOption) (*jobsv1.GetJobResponse, error) {
+	return &jobsv1.GetJobResponse{Job: &jobsv1.Job{Id: "job-1", Type: "warehouse_balance", OwnerUserId: "user-1"}}, nil
+}
+
+func (c workbookReviewJobs) ListFiles(context.Context, *jobsv1.ListFilesRequest, ...grpc.CallOption) (*jobsv1.ListFilesResponse, error) {
+	return &jobsv1.ListFilesResponse{Files: c.files}, nil
+}
+
+type workbookReviewObjects struct {
+	filesv1.FileServiceClient
+	contents map[string]string
+}
+
+func (c workbookReviewObjects) GetObject(_ context.Context, req *filesv1.GetObjectRequest, _ ...grpc.CallOption) (*filesv1.GetObjectResponse, error) {
+	body, ok := c.contents[req.GetKey()]
+	if !ok {
+		return nil, errors.New("not found")
+	}
+	return &filesv1.GetObjectResponse{Body: []byte(body)}, nil
+}
+
+func TestWorkbookReportUsesPublishedReviewAndHidesInternalFile(t *testing.T) {
+	t.Parallel()
+
+	const reviewKey = "jobs/job-1/reviews/published.json"
+	files := []*jobsv1.FileRef{
+		{Id: "workbook-review", Kind: "workbook-review", ObjectKey: reviewKey},
+		{Id: "output-1", Name: "transfer.xlsx", ObjectKey: "jobs/job-1/outputs/transfer.xlsx"},
+	}
+	objects := workbookReviewObjects{contents: map[string]string{
+		"jobs/job-1/report.json": `{"review":"legacy"}`,
+		reviewKey:                `{"review":"published"}`,
+	}}
+	api := &API{Clients: clients.Clients{Files: objects, Jobs: workbookReviewJobs{files: files}}}
+	ctx := withUser(t.Context(), User{ID: "user-1", CompanyID: "company-1", Role: "purchaser"})
+	tests := []struct {
+		name        string
+		handler     http.HandlerFunc
+		status      int
+		contains    string
+		notContains string
+	}{
+		{"report", api.getReport, http.StatusOK, `"published"`, `"legacy"`},
+		{"job", api.getJob, http.StatusOK, "transfer.xlsx", "workbook-review"},
+		{"file list", api.listFiles, http.StatusOK, "transfer.xlsx", "workbook-review"},
+		{"direct download", api.downloadFile, http.StatusNotFound, `"code":"not_found"`, `"published"`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
+			request.SetPathValue("job_id", "job-1")
+			request.SetPathValue("file_id", "workbook-review")
+			response := httptest.NewRecorder()
+			test.handler(response, request)
+			body := response.Body.String()
+			if response.Code != test.status || !strings.Contains(body, test.contains) || strings.Contains(body, test.notContains) {
+				t.Fatalf("status=%d body=%s", response.Code, body)
+			}
+		})
+	}
+
+	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
+	request.SetPathValue("job_id", "job-1")
+	api.Clients.Jobs = workbookReviewJobs{files: files[:1]}
+	response := httptest.NewRecorder()
+	api.downloadArchive(response, request)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("review-only archive status=%d body=%s", response.Code, response.Body.String())
+	}
+
+	api.Clients.Jobs = workbookReviewJobs{}
+	response = httptest.NewRecorder()
+	api.getReport(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"legacy"`) {
+		t.Fatalf("legacy report status=%d body=%s", response.Code, response.Body.String())
+	}
+}

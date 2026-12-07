@@ -6,6 +6,24 @@ import (
 	"time"
 )
 
+func TestWorkbookTaskUploadsAcceptLegacyAndKeepDifferentInvoicesWithSameName(t *testing.T) {
+	tests := []struct {
+		kind  Type
+		files []UploadMeta
+	}{
+		{TypeOfficeTransfer, []UploadMeta{{Role: RoleSource, Name: "office.xls"}, {Role: RoleWarehouse, Name: "warehouse.xls"}}},
+		{TypeNorthMerge, []UploadMeta{{Role: RoleBlank, Name: "surgut.xls"}}},
+		{TypeTransitInvoices, []UploadMeta{{Role: RoleSource, Name: "source.xlsx"}, {Role: RoleInvoice, Name: "invoice.pdf"}, {Role: RoleInvoice, Name: "invoice.pdf"}}},
+	}
+	for _, test := range tests {
+		t.Run(string(test.kind), func(t *testing.T) {
+			if err := ValidateUploads(test.kind, test.files); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestValidateUploadsRejectsMoreThanTwoOrderFillBlanks(t *testing.T) {
 	t.Parallel()
 	err := ValidateUploads(TypeOrderFill, []UploadMeta{
@@ -197,7 +215,7 @@ func TestValidateUploadsRejectsInvalidInputs(t *testing.T) {
 	}{
 		{name: "no uploads", jobType: TypeOrderFill},
 		{name: "blank file name", jobType: TypeNorthMerge, uploads: []UploadMeta{{Role: RoleBlank, Name: " "}}},
-		{name: "non workbook extension", jobType: TypeNorthMerge, uploads: []UploadMeta{{Role: RoleBlank, Name: "blank.xls"}}},
+		{name: "non workbook extension", jobType: TypeNorthMerge, uploads: []UploadMeta{{Role: RoleBlank, Name: "blank.pdf"}}},
 		{name: "unknown role", jobType: TypeNorthMerge, uploads: []UploadMeta{{Role: "other", Name: "blank.xlsx"}}},
 		{name: "no order fill blank", jobType: TypeOrderFill, uploads: []UploadMeta{{Role: RoleSource, Name: "source.xlsx"}}},
 		{name: "no order fill source", jobType: TypeOrderFill, uploads: []UploadMeta{{Role: RoleBlank, Name: "blank.xlsx"}}},

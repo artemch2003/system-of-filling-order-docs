@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { listJobs, listUsers } from "../../api/auth.js";
 import { brandLabel } from "../../features/brands/brandPresentation.js";
+import { jobTypeLabel } from "../../features/jobs/workbookTasks.js";
 import { formatSessionWhen } from "../../features/auth/session.js";
 import { historyDeskLine, jobNextAction, jobStatusHint, jobStatusLabel, queueJobs } from "../../features/report/reportModel.js";
 import { userFacingError } from "../../features/help/errors.js";
@@ -67,7 +68,7 @@ export function QueueScreen({ me, onOpen, onPeople, onCompany }) {
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-[14px] font-medium">
-                      {job.type === "north_merge" ? "Север" : "Бланк"} · {brandLabel(job.brand)}
+                      {jobTypeLabel(job.type)} · {brandLabel(job.brand)}
                     </span>
                     <span className="mt-0.5 block truncate text-[13px] text-[var(--color-ink-faint)]">
                       {job.created_by_login || "—"}

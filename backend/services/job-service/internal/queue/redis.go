@@ -21,6 +21,7 @@ type Input struct {
 
 type Edit struct {
 	Key     string `json:"key"`
+	Field   string `json:"field,omitempty"`
 	Value   string `json:"value"`
 	Comment string `json:"comment,omitempty"`
 }
@@ -48,20 +49,21 @@ type BrandTerms struct {
 }
 
 type Message struct {
-	ReplaceBudgetPricing bool                   `json:"replace_budget_pricing,omitempty"`
-	OrderMonth           string                 `json:"order_month,omitempty"`
-	BudgetPricing        []domain.BudgetPricing `json:"budget_pricing,omitempty"`
-	Version              string                 `json:"version"`
-	JobID                string                 `json:"job_id"`
-	Type                 string                 `json:"type"`
-	Stage                string                 `json:"stage"`
-	Brand                string                 `json:"brand,omitempty"`
-	MatchingMode         string                 `json:"matching_mode"`
-	CompanyID            string                 `json:"company_id,omitempty"`
-	OrderProfile         OrderProfile           `json:"order_profile,omitzero"`
-	Inputs               []Input                `json:"inputs"`
-	Edits                []Edit                 `json:"edits,omitempty"`
-	IncludeBlankStocks   bool                   `json:"include_blank_stocks,omitempty"`
+	FinalizeAttemptMicros int64                  `json:"finalize_attempt_micros,omitzero"`
+	ReplaceBudgetPricing  bool                   `json:"replace_budget_pricing,omitempty"`
+	OrderMonth            string                 `json:"order_month,omitempty"`
+	BudgetPricing         []domain.BudgetPricing `json:"budget_pricing,omitempty"`
+	Version               string                 `json:"version"`
+	JobID                 string                 `json:"job_id"`
+	Type                  string                 `json:"type"`
+	Stage                 string                 `json:"stage"`
+	Brand                 string                 `json:"brand,omitempty"`
+	MatchingMode          string                 `json:"matching_mode"`
+	CompanyID             string                 `json:"company_id,omitempty"`
+	OrderProfile          OrderProfile           `json:"order_profile,omitzero"`
+	Inputs                []Input                `json:"inputs"`
+	Edits                 []Edit                 `json:"edits,omitempty"`
+	IncludeBlankStocks    bool                   `json:"include_blank_stocks,omitempty"`
 }
 
 type Publisher struct {

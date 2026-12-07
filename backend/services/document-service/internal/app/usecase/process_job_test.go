@@ -190,6 +190,9 @@ type fakeJobStore struct {
 	progress   []progressNote
 	brand      string
 	orderMonth string
+	beginErr   error
+	checkErr   error
+	rejectErr  error
 }
 
 type progressNote struct {
@@ -201,7 +204,27 @@ func (s *fakeJobStore) MarkProcessing(context.Context, string, time.Time) error 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.statuses = append(s.statuses, "processing")
-	return nil
+	return s.beginErr
+}
+
+func (s *fakeJobStore) CheckWorkbookFinalize(context.Context, string, int64) error {
+	return s.checkErr
+}
+
+func (s *fakeJobStore) RejectWorkbookEdits(_ context.Context, _ string, _ int64, message string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.statuses = append(s.statuses, "needs_review")
+	s.failText = message
+	return s.rejectErr
+}
+
+func (s *fakeJobStore) SaveWorkbookResult(ctx context.Context, jobID string, attempt int64, outputs []port.OutputFile) error {
+	status := "needs_review"
+	if attempt != 0 {
+		status = "completed"
+	}
+	return s.SaveResult(ctx, jobID, status, outputs, time.Time{})
 }
 
 func (s *fakeJobStore) MarkFailed(_ context.Context, _ string, code string, message string, _ time.Time) error {
@@ -427,6 +450,62 @@ func TestProcessJobRecordsUserFacingFailureWithoutRetrying(t *testing.T) {
 	}
 	if jobs.failText == "" {
 		t.Fatal("the user needs an explanation of what to fix")
+	}
+}
+
+func TestWorkbookTaskConsumesStaleStagesAndRetriesInfrastructureErrors(t *testing.T) {
+	tests := []struct {
+		name        string
+		stage       port.Stage
+		beginErr    error
+		checkErr    error
+		wantErrPart string
+	}{
+		{name: "settled process", stage: port.StageProcess, beginErr: port.ErrStaleJobStage},
+		{name: "settled finalize", stage: port.StageFinalize, checkErr: port.ErrStaleJobStage},
+		{name: "report storage unavailable", stage: port.StageFinalize, wantErrPart: "load workbook task report"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			storage := &fakeStorage{objects: map[string][]byte{}}
+			jobs := &fakeJobStore{beginErr: test.beginErr, checkErr: test.checkErr}
+			processor := newProcessor(storage, jobs, &fakeReportStore{})
+			err := processor.Handle(t.Context(), port.JobMessage{
+				JobID: "workbook-1", Type: taskWarehouseBalance, Stage: test.stage, FinalizeAttemptMicros: 42,
+			})
+			if test.wantErrPart == "" && err != nil {
+				t.Fatalf("stage should be acknowledged: %v", err)
+			}
+			if test.wantErrPart != "" && (err == nil || !strings.Contains(err.Error(), test.wantErrPart)) {
+				t.Fatalf("expected retryable %q error, got %v", test.wantErrPart, err)
+			}
+			if jobs.failCode != "" {
+				t.Fatalf("stage set terminal failure %q", jobs.failCode)
+			}
+		})
+	}
+}
+
+func TestWorkbookTaskInvalidFinalizeReturnsToReview(t *testing.T) {
+	const jobID = "workbook-1"
+	const reviewKey = "jobs/workbook-1/reviews/committed.json"
+	storage := &fakeStorage{objects: map[string][]byte{
+		workbookTaskReportKey(jobID, nil): []byte(`{"workbook_task":{"kind":"office_transfer","balance":{}}}`),
+		reviewKey:                         []byte(`{"workbook_task":{"kind":"warehouse_balance","balance":{}}}`),
+	}}
+	jobs := &fakeJobStore{}
+	processor := newProcessor(storage, jobs, &fakeReportStore{})
+	duplicatedEdit := port.MessageEdit{Key: "row", Field: "quantity", Value: "1"}
+	err := processor.Handle(t.Context(), port.JobMessage{
+		JobID: jobID, Type: taskWarehouseBalance, Stage: port.StageFinalize, FinalizeAttemptMicros: 42,
+		Inputs: []port.MessageFile{{Role: port.RoleWorkbookReview, StorageKey: reviewKey}},
+		Edits:  []port.MessageEdit{duplicatedEdit, duplicatedEdit},
+	})
+	if err != nil {
+		t.Fatalf("invalid edit should be acknowledged: %v", err)
+	}
+	if len(jobs.statuses) != 1 || jobs.statuses[0] != "needs_review" || jobs.failText == "" || jobs.failCode != "" {
+		t.Fatalf("states=%v message=%q failure=%q", jobs.statuses, jobs.failText, jobs.failCode)
 	}
 }
 

@@ -2,6 +2,11 @@
 // It carries no knowledge of xlsx, zip or XML: adapters implement it.
 package spreadsheet
 
+import (
+	"bytes"
+	"strings"
+)
+
 // Workbook is a mutable spreadsheet loaded from a supplier or 1C file.
 // Implementations must preserve every part of the original document that the
 // domain does not explicitly change, because users download the same file back.
@@ -33,6 +38,18 @@ type Bounds struct {
 // Codec loads workbooks from raw bytes.
 type Codec interface {
 	Load(content []byte) (Workbook, error)
+}
+
+// LoadInput selects the optional legacy reader for BIFF files in compound documents.
+func LoadInput(codec Codec, content []byte, name string) (Workbook, error) {
+	if strings.HasSuffix(strings.ToLower(name), ".xls") && bytes.HasPrefix(content, []byte("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")) {
+		if legacy, ok := codec.(interface {
+			LoadLegacy([]byte) (Workbook, error)
+		}); ok {
+			return legacy.LoadLegacy(content)
+		}
+	}
+	return codec.Load(content)
 }
 
 // TableCodec creates small generated workbooks such as 1C transfer documents.

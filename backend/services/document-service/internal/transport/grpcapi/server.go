@@ -53,7 +53,8 @@ func (s *Server) AnalyzeInputs(ctx context.Context, req *documentsv1.AnalyzeInpu
 		if err != nil {
 			return nil, err
 		}
-		book, err := s.codec.Load(obj.GetBody())
+		name := obj.GetObject().GetName()
+		book, err := spreadsheet.LoadInput(s.codec, obj.GetBody(), name)
 		if err != nil {
 			continue
 		}
@@ -61,7 +62,6 @@ func (s *Server) AnalyzeInputs(ctx context.Context, req *documentsv1.AnalyzeInpu
 			group = g
 			continue
 		}
-		name := obj.GetObject().GetName()
 		blankNames = append(blankNames, name)
 		if blankName == "" {
 			blankName = name
@@ -100,7 +100,7 @@ func (s *Server) BuildPreview(ctx context.Context, req *documentsv1.BuildPreview
 	if err != nil {
 		return nil, err
 	}
-	book, err := s.codec.Load(obj.GetBody())
+	book, err := spreadsheet.LoadInput(s.codec, obj.GetBody(), obj.GetObject().GetName())
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}

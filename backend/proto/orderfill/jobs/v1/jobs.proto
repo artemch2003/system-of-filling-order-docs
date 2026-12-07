@@ -143,6 +143,9 @@ message UpdateProgressRequest {
   string status = 2;
   string message = 3;
   double progress = 4;
+  // For workbook finalization, identifies the current submission. A finalizing
+  // request checks the stage; a needs_review request rejects that submission.
+  int64 finalize_attempt_micros = 5;
 }
 
 message UpdateProgressResponse {}
@@ -152,6 +155,8 @@ message CompleteJobRequest {
   ReportSummary summary = 2;
   repeated ReportRow rows = 3;
   repeated FileRef files = 4;
+  // Zero for initial processing. Required to complete a workbook finalization.
+  int64 finalize_attempt_micros = 5;
 }
 
 message CompleteJobResponse {}

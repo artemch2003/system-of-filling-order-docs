@@ -67,6 +67,14 @@ func (s *Store) List(ctx context.Context) ([]domain.Job, error) {
 }
 
 func (s *Store) Update(ctx context.Context, job domain.Job) error {
+	return s.update(ctx, job, nil)
+}
+
+func (s *Store) UpdateCurrent(ctx context.Context, job domain.Job, previousUpdate time.Time) error {
+	return s.update(ctx, job, &previousUpdate)
+}
+
+func (s *Store) update(ctx context.Context, job domain.Job, previousUpdate *time.Time) error {
 	in, err := json.Marshal(job.InputFiles)
 	if err != nil {
 		return err
@@ -77,13 +85,17 @@ func (s *Store) Update(ctx context.Context, job domain.Job) error {
 	}
 	tag, err := s.pool.Exec(ctx,
 		`UPDATE jobs SET type=$2, status=$3, owner_user_id=$4, company_id=$5, matching_mode=$6, created_at=$7, updated_at=$8,
-		 error_message=$9, progress=$10, progress_message=$11, input_files=$12, output_files=$13 WHERE id=$1`,
+		 error_message=$9, progress=$10, progress_message=$11, input_files=$12, output_files=$13
+		 WHERE id=$1 AND ($14::timestamptz IS NULL OR updated_at=$14)`,
 		job.ID, string(job.Type), string(job.Status), job.OwnerUserID, job.CompanyID, string(job.MatchingMode),
-		job.CreatedAt.UTC(), job.UpdatedAt.UTC(), job.ErrorMessage, job.Progress, job.ProgressMessage, in, out)
+		job.CreatedAt.UTC(), job.UpdatedAt.UTC(), job.ErrorMessage, job.Progress, job.ProgressMessage, in, out, previousUpdate)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
+		if previousUpdate != nil {
+			return domain.ErrConflict
+		}
 		return domain.ErrNotFound
 	}
 	return nil

@@ -1171,13 +1171,16 @@ func (x *SubmitEditsResponse) GetJob() *Job {
 }
 
 type UpdateProgressRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
-	Status        string                 `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
-	Message       string                 `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
-	Progress      float64                `protobuf:"fixed64,4,opt,name=progress,proto3" json:"progress,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	JobId    string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Status   string                 `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	Message  string                 `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
+	Progress float64                `protobuf:"fixed64,4,opt,name=progress,proto3" json:"progress,omitempty"`
+	// For workbook finalization, identifies the current submission. A finalizing
+	// request checks the stage; a needs_review request rejects that submission.
+	FinalizeAttemptMicros int64 `protobuf:"varint,5,opt,name=finalize_attempt_micros,json=finalizeAttemptMicros,proto3" json:"finalize_attempt_micros,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *UpdateProgressRequest) Reset() {
@@ -1238,6 +1241,13 @@ func (x *UpdateProgressRequest) GetProgress() float64 {
 	return 0
 }
 
+func (x *UpdateProgressRequest) GetFinalizeAttemptMicros() int64 {
+	if x != nil {
+		return x.FinalizeAttemptMicros
+	}
+	return 0
+}
+
 type UpdateProgressResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -1275,13 +1285,15 @@ func (*UpdateProgressResponse) Descriptor() ([]byte, []int) {
 }
 
 type CompleteJobRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
-	Summary       *ReportSummary         `protobuf:"bytes,2,opt,name=summary,proto3" json:"summary,omitempty"`
-	Rows          []*ReportRow           `protobuf:"bytes,3,rep,name=rows,proto3" json:"rows,omitempty"`
-	Files         []*FileRef             `protobuf:"bytes,4,rep,name=files,proto3" json:"files,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	JobId   string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Summary *ReportSummary         `protobuf:"bytes,2,opt,name=summary,proto3" json:"summary,omitempty"`
+	Rows    []*ReportRow           `protobuf:"bytes,3,rep,name=rows,proto3" json:"rows,omitempty"`
+	Files   []*FileRef             `protobuf:"bytes,4,rep,name=files,proto3" json:"files,omitempty"`
+	// Zero for initial processing. Required to complete a workbook finalization.
+	FinalizeAttemptMicros int64 `protobuf:"varint,5,opt,name=finalize_attempt_micros,json=finalizeAttemptMicros,proto3" json:"finalize_attempt_micros,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *CompleteJobRequest) Reset() {
@@ -1340,6 +1352,13 @@ func (x *CompleteJobRequest) GetFiles() []*FileRef {
 		return x.Files
 	}
 	return nil
+}
+
+func (x *CompleteJobRequest) GetFinalizeAttemptMicros() int64 {
+	if x != nil {
+		return x.FinalizeAttemptMicros
+	}
+	return 0
 }
 
 type CompleteJobResponse struct {
@@ -1558,18 +1577,20 @@ const file_orderfill_jobs_v1_jobs_proto_rawDesc = "" +
 	"\x0ebudget_pricing\x18\x05 \x03(\v2 .orderfill.jobs.v1.BudgetPricingR\rbudgetPricing\x124\n" +
 	"\x16replace_budget_pricing\x18\x06 \x01(\bR\x14replaceBudgetPricing\"?\n" +
 	"\x13SubmitEditsResponse\x12(\n" +
-	"\x03job\x18\x01 \x01(\v2\x16.orderfill.jobs.v1.JobR\x03job\"|\n" +
+	"\x03job\x18\x01 \x01(\v2\x16.orderfill.jobs.v1.JobR\x03job\"\xb4\x01\n" +
 	"\x15UpdateProgressRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x18\n" +
 	"\amessage\x18\x03 \x01(\tR\amessage\x12\x1a\n" +
-	"\bprogress\x18\x04 \x01(\x01R\bprogress\"\x18\n" +
-	"\x16UpdateProgressResponse\"\xcb\x01\n" +
+	"\bprogress\x18\x04 \x01(\x01R\bprogress\x126\n" +
+	"\x17finalize_attempt_micros\x18\x05 \x01(\x03R\x15finalizeAttemptMicros\"\x18\n" +
+	"\x16UpdateProgressResponse\"\x83\x02\n" +
 	"\x12CompleteJobRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12:\n" +
 	"\asummary\x18\x02 \x01(\v2 .orderfill.jobs.v1.ReportSummaryR\asummary\x120\n" +
 	"\x04rows\x18\x03 \x03(\v2\x1c.orderfill.jobs.v1.ReportRowR\x04rows\x120\n" +
-	"\x05files\x18\x04 \x03(\v2\x1a.orderfill.jobs.v1.FileRefR\x05files\"\x15\n" +
+	"\x05files\x18\x04 \x03(\v2\x1a.orderfill.jobs.v1.FileRefR\x05files\x126\n" +
+	"\x17finalize_attempt_micros\x18\x05 \x01(\x03R\x15finalizeAttemptMicros\"\x15\n" +
 	"\x13CompleteJobResponse\"L\n" +
 	"\x0eFailJobRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12#\n" +

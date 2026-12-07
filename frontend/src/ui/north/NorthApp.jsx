@@ -14,7 +14,7 @@ import { defaultNorthActual, recalculateNorthRow } from "../../features/north/no
 import { jobStatusText } from "../../features/report/reportModel.js";
 import { userFacingError } from "../../features/help/errors.js";
 import {
-  excelAcceptHint,
+  legacyExcelAcceptHint,
   northDuplicateFileMessage,
   northMissingCityBlankMessage,
   northSelectedCount,
@@ -270,7 +270,7 @@ export function NorthApp({ companyId, onHome, onHelp }) {
                 ))}
               </ol>
               <p className="mt-2 text-[13px] text-[var(--color-ink-faint)]">
-                {excelAcceptHint} {selectedFileCountLabel(northSelectedCount({ files, homeFiles, proffFiles, tyumenFile, warehouseFile }))}
+                {legacyExcelAcceptHint} {selectedFileCountLabel(northSelectedCount({ files, homeFiles, proffFiles, tyumenFile, warehouseFile }))}
               </p>
             </div>
             <div className="w-64">

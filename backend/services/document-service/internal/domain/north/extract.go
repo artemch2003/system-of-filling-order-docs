@@ -17,7 +17,7 @@ var cityLabels = []struct {
 	label   string
 	needles []string
 }{
-	{"tyumen", "Тюмень", []string{"тюмен", "tyumen"}},
+	{"tyumen", "Тюмень", []string{"тюмен", "tyumen", "склад доставка"}},
 	{"surgut", "Сургут", []string{"сургут", "surgut"}},
 	{"nizhnevartovsk", "Вартовск", []string{"вартов", "nizhne", "nvartovsk"}},
 	{"urengoy", "Уренгой", []string{"уренгой", "urengoy"}},

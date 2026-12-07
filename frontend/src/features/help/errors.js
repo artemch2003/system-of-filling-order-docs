@@ -10,6 +10,7 @@ const PATTERN_MESSAGES = [
   [/job was not found|report was not found/i, "Эту выгрузку уже нельзя открыть. Обновите список."],
   [/file was not found|preview was not found/i, "Файл уже недоступен. Обновите страницу."],
   [/\bnot found\b/i, "Не нашли то, что искали."],
+  [/\.xlsx or \.xlsm or \.xls/i, "Нужен файл Excel: .xlsx, .xlsm или .xls."],
   [/\.xlsx or \.xlsm/i, "Нужен файл Excel: .xlsx или .xlsm."],
   [/login slug must be latin|invalid login slug/i, "Адрес входа — латиницей, цифрами и дефисом."],
   [/login slug is reserved/i, "Этот адрес входа нельзя использовать. Выберите другой."],

@@ -71,7 +71,7 @@ export function blankSlotsForBrand(_brand) {
       id: "main",
       label: "Текущий бланк",
       hint: `Бланк для заполнения количеств`,
-      accept: ".xlsx,.xlsm",
+      accept: _brand === "novacutan" ? ".xlsx,.xlsm,.xls" : ".xlsx,.xlsm",
     },
   ];
 }
@@ -87,7 +87,7 @@ export function blankSlotsForSource(fileName) {
       id: "main",
       label: "Бланк",
       hint: "Бланк для заполнения количеств",
-      accept: ".xlsx,.xlsm",
+      accept: ".xlsx,.xlsm,.xls",
     },
   ];
   if(looksLikeChristinaSource(fileName)) slots.push({id:"second",label:"Второй бланк CHRISTINA",hint:"HOME и PROFF можно загрузить вместе",accept:".xlsx,.xlsm",optional:true});

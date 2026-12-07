@@ -89,6 +89,21 @@ func (errPublisher) Publish(context.Context, queue.Message) error {
 	return errors.New("xadd failed")
 }
 
+type publishFunc func(context.Context, queue.Message) error
+
+func (f publishFunc) Publish(ctx context.Context, message queue.Message) error {
+	return f(ctx, message)
+}
+
+type contextCheckingStore struct{ *memory.Store }
+
+func (s contextCheckingStore) UpdateCurrent(ctx context.Context, job domain.Job, previousUpdate time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.Store.UpdateCurrent(ctx, job, previousUpdate)
+}
+
 func TestCreateMarksFailedWhenEnqueueFails(t *testing.T) {
 	t.Parallel()
 	store := memory.NewStore()
@@ -190,7 +205,7 @@ func TestCompleteRecordsReportAndFiles(t *testing.T) {
 	}
 	report := domain.Report{Summary: domain.ReportSummary{ToOrder: 1}, Rows: []domain.ReportRow{{ID: "r1", Category: domain.CategoryToOrder}}}
 	files := []domain.FileRef{{ID: "out", Kind: "output", Name: "filled.xlsx"}}
-	if err := svc.Complete(t.Context(), job.ID, report, files); err != nil {
+	if err := svc.Complete(t.Context(), job.ID, report, files, 0); err != nil {
 		t.Fatal(err)
 	}
 	got, err := svc.Get(t.Context(), actor, job.ID)
@@ -213,7 +228,7 @@ func TestCompletedJobAcceptsEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Complete(t.Context(), job.ID, domain.Report{}, nil); err != nil {
+	if err := svc.Complete(t.Context(), job.ID, domain.Report{}, nil, 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.SubmitEdits(t.Context(), actor, job.ID, nil, true, domain.BudgetPricing{RowKey: "main:2", PriceColumn: 2, BasePrice: 100, Discount: 30, Price: 70}); err != nil {
@@ -241,7 +256,7 @@ func TestSubmitEditsRejectsConcurrentFinalize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Complete(t.Context(), job.ID, domain.Report{}, nil); err != nil {
+	if err := svc.Complete(t.Context(), job.ID, domain.Report{}, nil, 0); err != nil {
 		t.Fatal(err)
 	}
 	errs := make(chan error, 2)
@@ -269,5 +284,110 @@ func TestSubmitEditsRejectsConcurrentFinalize(t *testing.T) {
 	}
 	if len(pub.Messages()) != 2 {
 		t.Fatalf("messages=%d", len(pub.Messages()))
+	}
+}
+
+func TestWorkbookFinalizeRejectsReplayAndAcceptsCorrectedEdits(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	pub := queue.NewRedis()
+	files := fakeFiles{
+		"src":       {ID: "src", Kind: string(domain.RoleSource), Name: "source.xlsx"},
+		"warehouse": {ID: "warehouse", Kind: string(domain.RoleWarehouse), Name: "warehouse.xlsx"},
+	}
+	svc := jobs.New(memory.NewStore(), files, fakeCompanies{}, pub, func() time.Time {
+		return time.Date(2026, 9, 5, 12, 0, 0, 0, time.UTC)
+	})
+	actor := domain.Actor{UserID: "u1", CompanyID: "co", Role: domain.RolePurchaser}
+	job, err := svc.Create(ctx, actor, domain.TypeWarehouseBalance, []string{"src", "warehouse"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.UpdateProgress(ctx, job.ID, domain.StatusProcessing, "processing", 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Complete(ctx, job.ID, domain.Report{}, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.UpdateProgress(ctx, job.ID, domain.StatusProcessing, "processing", 0, 0); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("replayed process returned %v", err)
+	}
+	if _, err := svc.SubmitEdits(ctx, actor, job.ID, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	first := pub.Messages()[1].FinalizeAttemptMicros
+	if first == 0 {
+		t.Fatal("first finalization attempt missing")
+	}
+	if err := svc.UpdateProgress(ctx, job.ID, domain.StatusFinalizing, "", 0, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.UpdateProgress(ctx, job.ID, domain.StatusNeedsReview, "Исправьте количество", 0, first); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Get(ctx, actor, job.ID)
+	if err != nil || got.Status != domain.StatusNeedsReview || got.ErrorMessage != "Исправьте количество" {
+		t.Fatalf("after rejection status=%q message=%q err=%v", got.Status, got.ErrorMessage, err)
+	}
+	if _, err := svc.SubmitEdits(ctx, actor, job.ID, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	second := pub.Messages()[2].FinalizeAttemptMicros
+	if second <= first {
+		t.Fatalf("finalization attempt did not advance: %d then %d", first, second)
+	}
+	if err := svc.UpdateProgress(ctx, job.ID, domain.StatusFinalizing, "", 0, first); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("replayed finalize returned %v", err)
+	}
+	if err := svc.UpdateProgress(ctx, job.ID, domain.StatusNeedsReview, "stale error", 0, first); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("replayed rejection returned %v", err)
+	}
+	if err := svc.Complete(ctx, job.ID, domain.Report{}, nil, first); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("replayed completion returned %v", err)
+	}
+	if err := svc.Complete(ctx, job.ID, domain.Report{}, []domain.FileRef{{ID: "output-1"}}, second); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Complete(ctx, job.ID, domain.Report{}, []domain.FileRef{}, second); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("duplicate completion returned %v", err)
+	}
+	got, err = svc.Get(ctx, actor, job.ID)
+	if err != nil || got.Status != domain.StatusCompleted || got.ErrorMessage != "" || len(got.OutputFiles) != 1 {
+		t.Fatalf("after correction status=%q message=%q files=%v err=%v", got.Status, got.ErrorMessage, got.OutputFiles, err)
+	}
+}
+
+func TestWorkbookFinalizeRestoresReviewWhenPublicationIsCanceled(t *testing.T) {
+	t.Parallel()
+
+	request, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	publisher := publishFunc(func(ctx context.Context, message queue.Message) error {
+		if message.Stage == "finalize" {
+			cancel()
+		}
+		return ctx.Err()
+	})
+	store := contextCheckingStore{memory.NewStore()}
+	svc := jobs.New(store, nil, nil, publisher, nil)
+	actor := domain.Actor{UserID: "u1", CompanyID: "co", Role: domain.RolePurchaser}
+	job := domain.Job{
+		ID: "workbook-1", Type: domain.TypeOfficeTransfer, Status: domain.StatusNeedsReview,
+		CompanyID: actor.CompanyID, OwnerUserID: actor.UserID, UpdatedAt: time.Now().UTC(),
+	}
+	if err := store.Create(t.Context(), job); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SubmitEdits(request, actor, job.ID, nil, false); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled publication returned %v", err)
+	}
+	got, err := svc.Get(t.Context(), actor, job.ID)
+	if err != nil || got.Status != domain.StatusNeedsReview {
+		t.Fatalf("after rollback status=%q err=%v", got.Status, err)
+	}
+	got, err = svc.SubmitEdits(t.Context(), actor, job.ID, nil, false)
+	if err != nil || got.Status != domain.StatusFinalizing {
+		t.Fatalf("retry status=%q err=%v", got.Status, err)
 	}
 }

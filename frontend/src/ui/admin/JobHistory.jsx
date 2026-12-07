@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { listJobs } from "../../api/auth.js";
 import { downloadJobFile, listJobFiles } from "../../api/jobs.js";
 import { ORDER_BRANDS, brandLabel } from "../../features/brands/brandPresentation.js";
+import { jobTypeLabel } from "../../features/jobs/workbookTasks.js";
 import {
   filterJobs,
   jobNextAction,
@@ -158,7 +159,7 @@ export function JobHistory({ me, companyId, onOpen, onNew }) {
                       {formatJobWhen(job.created_at)}
                     </a>
                   </td>
-                  <td className="px-4 py-3">{job.type === "north_merge" ? "Север" : "Бланк"}</td>
+                  <td className="px-4 py-3">{jobTypeLabel(job.type)}</td>
                   <td className="px-4 py-3">{brandLabel(job.brand)}</td>
                   <td className="px-4 py-3">
                     <JobStatus status={job.status} />
