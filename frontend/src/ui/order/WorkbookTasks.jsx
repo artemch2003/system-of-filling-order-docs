@@ -4,7 +4,7 @@ import { ORDER_BRANDS } from "../../features/brands/brandPresentation.js";
 import { userFacingError } from "../../features/help/errors.js";
 import { fileMatchesAccept } from "../../features/jobs/uploadCopy.js";
 import { workbookModes } from "../../features/jobs/workbookTasks.js";
-import { IconAlert, IconCheck, IconChevron, IconDownload, IconFile, IconUpload } from "../icons.jsx";
+import { IconAlert, IconCheck, IconChevron, IconDownload, IconFile, IconUpload, IconX } from "../icons.jsx";
 import { PrimaryButton, ProgressBar } from "../widgets.jsx";
 import { WorkbookTaskReview } from "./WorkbookTaskReview.jsx";
 
@@ -15,10 +15,10 @@ const workflowSteps = ["Файлы", "Сверка", "Выгрузка"];
 
 export function WorkbookModeButtons({ mode, onChange, disabled = false }) {
   return (
-    <div className="border-b border-line bg-surface px-4 sm:px-6">
-      <div role="group" aria-label="Режим обработки" className="mx-auto grid max-w-6xl grid-cols-2 gap-1 py-2 sm:flex sm:flex-wrap sm:gap-2">
+    <div className="border-b border-line bg-surface px-4 py-3 sm:px-6">
+      <div role="group" aria-label="Режим обработки" className="mx-auto grid max-w-[69rem] grid-cols-2 gap-1 rounded-xl bg-ground p-1 sm:grid-cols-4">
         {[["", "Бланк закупки"], ...Object.entries(workbookModes).map(([key, { label }]) => [key, label])].map(([value, label]) => (
-          <button key={value} type="button" aria-pressed={mode === value} disabled={disabled} onClick={() => onChange(value)} className="min-h-10 rounded-control border border-transparent px-3 py-2 text-left text-sm font-medium leading-tight text-ink-soft hover:bg-neutral-soft aria-pressed:border-brand/18 aria-pressed:bg-brand-soft aria-pressed:text-brand-strong disabled:opacity-60">
+          <button key={value} type="button" aria-pressed={mode === value} disabled={disabled} onClick={() => onChange(value)} className="min-h-11 rounded-lg border border-transparent px-2.5 py-2 text-center text-sm font-medium leading-snug text-ink-soft hover:text-ink aria-pressed:border-line aria-pressed:bg-surface aria-pressed:text-brand-strong aria-pressed:shadow-sm disabled:cursor-wait disabled:opacity-60 sm:px-3">
             {label}
           </button>
         ))}
@@ -34,7 +34,7 @@ export function WorkbookTasks({ mode, resume, onModeChange, onHome, onJobReady, 
   const description = office
     ? "Рассчитайте перемещение со склада в офис Тюмени до 25% общего остатка."
     : balance
-      ? "Распределите остатки между Доставкой и Тюменью. Порядок файлов не важен."
+      ? "Распределите остатки между Доставкой и Тюменью в нужной пропорции."
       : "Внесите позиции из оплаченных счетов ANGIOPHARM в актуальную таблицу.";
   const resumeJobId = resume?.jobId;
   const resumePending = Boolean(resumeJobId && resumePendingStatuses.includes(resume.status));
@@ -55,6 +55,7 @@ export function WorkbookTasks({ mode, resume, onModeChange, onHome, onJobReady, 
   });
   const [reviewRevision, setReviewRevision] = useState(0);
   const [hasUnexportedChanges, setHasUnexportedChanges] = useState(Boolean(resume?.workbookError));
+  const [downloadError, setDownloadError] = useState("");
   const controller = useRef(null);
   const reviewHeading = useRef(null);
   const outputsHeading = useRef(null);
@@ -151,11 +152,12 @@ export function WorkbookTasks({ mode, resume, onModeChange, onHome, onJobReady, 
   }
 
   async function download(file) {
+    setDownloadError("");
     try {
       const result = await downloadJobFile(jobId, file.id);
       onDownload(result.blob, result.fileName || file.name);
     } catch (failure) {
-      setError(userFacingError(failure, "Не удалось скачать файл."));
+      setDownloadError(userFacingError(failure, "Не удалось скачать файл."));
     }
   }
 
@@ -163,19 +165,19 @@ export function WorkbookTasks({ mode, resume, onModeChange, onHome, onJobReady, 
     <>
       {!jobId ? <WorkbookModeButtons mode={mode} onChange={onModeChange} disabled={pending} /> : null}
       <section className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-6xl space-y-5 px-4 pb-8 pt-5 sm:space-y-6 sm:px-6 sm:pt-8">
+        <div className="mx-auto max-w-6xl space-y-5 px-4 pb-8 pt-4 sm:space-y-6 sm:px-6 sm:pt-6">
           <header>
-            <button type="button" onClick={onHome} className="inline-flex min-h-9 items-center gap-1.5 rounded-control py-1 text-sm font-medium text-ink-soft hover:text-brand-strong">
+            <button type="button" onClick={onHome} className="inline-flex min-h-11 items-center gap-1.5 rounded-control py-1 text-sm font-medium text-ink-soft hover:text-brand-strong">
               <span aria-hidden="true"><IconChevron className="h-4 w-4 rotate-90" /></span>
               К выгрузкам
             </button>
-            <h1 className="mt-2 text-[clamp(1.7rem,5vw,2.5rem)] font-semibold leading-tight tracking-[-0.036em]">{title}</h1>
-            <p className="mt-2 max-w-[65ch] text-[15px] leading-relaxed text-ink-soft">{description}</p>
+            <h1 className="mt-1 text-[clamp(1.6rem,4vw,2.1rem)] font-semibold leading-tight tracking-[-0.035em]">{title}</h1>
+            {!task || office ? <p className="mt-2 max-w-[65ch] text-[15px] leading-relaxed text-ink-soft">{description}</p> : null}
             <WorkbookSteps activeStep={activeStep} />
           </header>
           {!task && !resumeJobId ? (
-            <form onSubmit={prepare} className="rounded-xl border border-line bg-surface">
-              <div className="grid gap-4 p-4 sm:grid-cols-2 sm:gap-5 sm:p-6">
+            <form onSubmit={prepare} className="overflow-hidden rounded-xl border border-line bg-surface">
+              <div className="grid gap-5 p-4 sm:grid-cols-2 sm:gap-6 sm:p-6">
                 {office ? (
                   <label className="grid max-w-xs gap-1.5 text-sm font-medium sm:col-span-2">Бренд
                     <select className="input" value={officeBrand} onChange={(event) => setOfficeBrand(event.target.value)} disabled={pending}>
@@ -203,19 +205,21 @@ export function WorkbookTasks({ mode, resume, onModeChange, onHome, onJobReady, 
                   disabled={pending}
                 />
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-line bg-neutral-soft/55 px-4 py-3.5 sm:px-6">
-                <span className="text-sm text-ink-soft">{ready ? "Можно перейти к сверке" : "Добавьте файлы в оба поля"}</span>
-                <PrimaryButton type="submit" disabled={pending || !ready}>Сопоставить позиции</PrimaryButton>
+              <div className="flex flex-col gap-3 border-t border-line px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                {balance && !office ? <span className="text-sm text-ink-soft">Порядок таблиц не важен</span> : null}
+                <div className="sm:ml-auto [&>button]:min-h-11 [&>button]:w-full [&>button]:justify-center sm:[&>button]:w-auto">
+                  <PrimaryButton type="submit" disabled={pending || !ready}>Сопоставить позиции</PrimaryButton>
+                </div>
               </div>
             </form>
           ) : null}
           {error && !task ? <WorkbookAlert message={error} /> : null}
           {pending ? <div role="status" className="rounded-xl border border-line bg-surface px-4 pb-5 sm:px-6"><ProgressBar indeterminate label={phase} /></div> : null}
-          {task ? <WorkbookTaskReview key={reviewRevision} task={task} pending={pending} onFinalize={finalize} onChange={() => setHasUnexportedChanges(true)} headingRef={reviewHeading} /> : null}
-          {error && task ? <WorkbookAlert message={error} /> : null}
+          {downloadError ? <WorkbookAlert message={downloadError} /> : null}
           {files.length ? (
             <WorkbookOutputs files={files} previous={hasUnexportedChanges} onDownload={download} headingRef={outputsHeading} />
           ) : null}
+          {task ? <WorkbookTaskReview key={reviewRevision} task={task} pending={pending} exported={files.length > 0} dirty={hasUnexportedChanges} error={error} onFinalize={finalize} onChange={() => setHasUnexportedChanges(true)} headingRef={reviewHeading} /> : null}
         </div>
       </section>
     </>
@@ -241,15 +245,19 @@ function WorkbookSteps({ activeStep }) {
 function WorkbookFileSlot({ title, accept, files, hint, multiple = false, onPick, disabled }) {
   const inputId = useId();
   const descriptionId = useId();
+  const inputRef = useRef(null);
   const [dragging, setDragging] = useState(false);
   const [invalid, setInvalid] = useState(false);
   const hasFiles = files.length > 0;
-  const formats = accept.split(",").join(", ");
+  const formats = accept.split(",").map((format) => format.slice(1).toUpperCase()).join(", ");
+
   function pick(picked) {
+    if (!picked.length) return;
     const accepted = picked.every((file) => fileMatchesAccept(file, accept));
     setInvalid(!accepted);
-    if (accepted && picked.length) onPick(multiple ? picked : picked.slice(0, 1));
+    if (accepted) onPick(multiple ? [...files, ...picked] : picked.slice(0, 1));
   }
+
   return (
     <div
       className="min-w-0"
@@ -264,30 +272,38 @@ function WorkbookFileSlot({ title, accept, files, hint, multiple = false, onPick
         if (!disabled) pick([...event.dataTransfer.files]);
       }}
     >
-      <div className={`relative min-w-0 rounded-xl border p-4 focus-within:ring-2 focus-within:ring-brand focus-within:ring-offset-2 ${dragging || hasFiles ? "border-brand/30 bg-brand-soft/55" : "border-dashed border-slate-300 bg-ground/60 hover:border-brand/50"} ${disabled ? "opacity-70" : ""}`}>
-        <input id={inputId} type="file" aria-label={title} aria-describedby={descriptionId} accept={accept} multiple={multiple} disabled={disabled} className="sr-only" onChange={(event) => {
+      <p className="mb-2 text-sm font-semibold text-ink">{title}</p>
+      <div className={`min-w-0 overflow-hidden rounded-lg border focus-within:ring-2 focus-within:ring-brand focus-within:ring-offset-2 ${dragging ? "border-brand bg-brand-soft" : hasFiles ? "border-line bg-surface" : "border-dashed border-slate-300 bg-ground/50 hover:border-brand/50"} ${disabled ? "opacity-65" : ""}`}>
+        <input ref={inputRef} id={inputId} type="file" aria-label={title} aria-describedby={descriptionId} accept={accept} multiple={multiple} disabled={disabled} className="sr-only" onChange={(event) => {
           pick([...event.target.files]);
           event.target.value = "";
         }} />
-        <label htmlFor={inputId} className={`flex min-w-0 items-center gap-3 ${disabled ? "cursor-wait" : "cursor-pointer"}`}>
-          <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-line bg-surface text-brand-strong">
-            {hasFiles ? <IconFile className="h-5 w-5" /> : <IconUpload className="h-5 w-5" />}
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold text-ink">{title}</span>
-            <span className="mt-1 block text-sm font-medium text-brand-strong">
-              {hasFiles ? (multiple ? "Заменить счета" : "Заменить файл") : (multiple ? "Выбрать файлы" : "Выбрать файл")}
-            </span>
-          </span>
-          {hasFiles ? <span aria-hidden="true" className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand-soft text-brand-strong"><IconCheck className="h-4 w-4" /></span> : null}
-        </label>
-        <p id={descriptionId} role={invalid ? "alert" : undefined} className={`mt-2 text-xs leading-relaxed ${invalid ? "text-red-800" : "text-ink-soft"}`}>{invalid ? `Поддерживаемые форматы: ${formats}.` : hasFiles ? hint : [formats, hint].filter(Boolean).join(". ")}</p>
         {hasFiles ? (
-          <ul className="mt-2 max-h-28 space-y-1 overflow-y-auto border-t border-brand/15 pt-2 text-sm">
-            {files.map((file, index) => <li key={`${file.name}:${file.lastModified}:${index}`} className="break-all font-medium text-ink">{file.name}</li>)}
+          <ul className="max-h-44 divide-y divide-line-soft overflow-y-auto">
+            {files.map((file, index) => (
+              <li key={`${file.name}:${file.lastModified}:${index}`} className="flex min-w-0 items-center gap-2.5 py-2 pl-3 pr-1">
+                <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand-strong"><IconFile className="h-4 w-4" /></span>
+                <span className="min-w-0 flex-1 wrap-anywhere text-sm font-medium leading-snug text-ink">{file.name}</span>
+                <button type="button" aria-label={`Удалить ${file.name}`} disabled={disabled} onClick={() => {
+                  setInvalid(false);
+                  onPick(files.filter((_, fileIndex) => fileIndex !== index));
+                  inputRef.current?.focus({ preventScroll: true });
+                }} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-ink-soft hover:bg-neutral-soft hover:text-ink disabled:cursor-wait">
+                  <IconX className="h-4 w-4" />
+                </button>
+              </li>
+            ))}
           </ul>
         ) : null}
+        <label htmlFor={inputId} className={`flex min-w-0 items-center justify-center gap-2 px-3 text-sm font-medium text-brand-strong ${disabled ? "cursor-wait" : "cursor-pointer hover:bg-brand-soft/60"} ${hasFiles ? "min-h-11 border-t border-line-soft py-2" : "min-h-28 flex-col py-5"}`}>
+          <IconUpload className="h-5 w-5 shrink-0" />
+          <span>{hasFiles ? (multiple ? "Добавить счета" : "Заменить файл") : (multiple ? "Выбрать файлы" : "Выбрать файл")}</span>
+          {!hasFiles ? <span className="text-xs font-normal text-ink-soft">или перетащите сюда</span> : null}
+        </label>
       </div>
+      <p id={descriptionId} role={invalid ? "alert" : undefined} className={`mt-2 text-xs leading-relaxed ${invalid ? "text-red-800" : "text-ink-soft"}`}>
+        {invalid ? `Выберите файл ${formats}.` : [formats, hint].filter(Boolean).join(". ")}
+      </p>
     </div>
   );
 }
@@ -314,12 +330,12 @@ function WorkbookOutputs({ files, onDownload, headingRef, previous = false }) {
             <button type="button" aria-label={file.label || file.name} onClick={() => onDownload(file)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-ground focus-visible:outline-offset-[-3px] sm:px-6">
               <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-line bg-surface text-ink-soft"><IconFile className="h-5 w-5" /></span>
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold">{file.label || file.name}</span>
+                <span className="block wrap-anywhere text-sm font-semibold">{file.label || file.name}</span>
                 {file.label && file.label !== file.name ? <span className="mt-0.5 block wrap-anywhere text-xs leading-relaxed text-ink-soft">{file.name}</span> : null}
               </span>
               <span aria-hidden="true" className="flex shrink-0 items-center gap-2 rounded-control border border-brand/20 bg-brand-soft px-2.5 py-2 text-sm font-semibold text-brand-strong sm:px-3">
                 <IconDownload className="h-4 w-4" />
-                <span className="hidden sm:inline">Скачать</span>
+                {!file.label?.startsWith("Скачать ") ? <span className="hidden sm:inline">Скачать</span> : null}
               </span>
             </button>
           </li>

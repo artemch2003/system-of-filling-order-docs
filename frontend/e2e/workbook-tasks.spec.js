@@ -111,6 +111,10 @@ test("warehouse balance recalculates both shares and submits manual quantity", a
 
   const download = page.getByRole("button", { name: "Таблица перемещения" });
   await expect(download).toBeVisible();
+  const exported = page.getByRole("heading", { name: "Выгрузка готова", exact: true });
+  await expect(exported).toBeFocused();
+  expect(await exported.evaluate((heading) => heading.closest("section").nextElementSibling?.getAttribute("aria-label"))).toBe("Сверка позиций");
+  await expect(page.getByRole("button", { name: "Обновить Excel" })).toHaveCount(0);
   expect(submissions).toEqual([{ edits: [
     { key: "cream", field: "quantity", value: "12" },
     { key: "", field: "tyumen_share", value: "40" },
@@ -120,14 +124,14 @@ test("warehouse balance recalculates both shares and submits manual quantity", a
 });
 
 test("invoice flow assigns a row manually and confirms remaining unmatched items", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 320, height: 700 });
   const { uploads, submissions, downloads } = await routeWorkbookTask(page, {
     kind: "transit_invoices",
     transit: {
       products: [{ row: 5, article: "0002", name: "Гель из таблицы" }],
       rows: [
         { key: "gel", article: "0002", name: "Гель из счёта", quantity: 3, target_row: null },
-        { key: "mask", article: "0003", name: "Маска из счёта", quantity: 1, target_row: null },
+        { key: "mask", article: "0003", name: `Маска из счёта ${"СверхдлинноеНазваниеМаски".repeat(15)}`, quantity: 1, target_row: null },
       ],
     },
   }, [
@@ -137,23 +141,35 @@ test("invoice flow assigns a row manually and confirms remaining unmatched items
 
   await page.goto("/jobs/new");
   await page.getByRole("button", { name: "Товар в пути", exact: true }).click();
-  await page.getByLabel("Актуальная таблица").setInputFiles(workbookFile("Заказ.xlsx"));
-  await page.getByLabel("Оплаченные счета").setInputFiles([
-    workbookFile("Счёт.pdf", "application/pdf"),
-    workbookFile("Второй счёт.xlsx"),
-  ]);
+  const longName = `${"ПоступленияАктуальнаяТаблица".repeat(7)}.xlsx`;
+  await page.getByLabel("Актуальная таблица").setInputFiles(workbookFile(longName));
+  await expect(page.getByText(longName, { exact: true })).toBeVisible();
+  const invoices = page.getByLabel("Оплаченные счета");
+  await invoices.setInputFiles(workbookFile("Счёт.pdf", "application/pdf"));
+  await invoices.setInputFiles(workbookFile("Лишний счёт.xlsx"));
+  await invoices.setInputFiles(workbookFile("Второй счёт.xlsx"));
+  await page.getByRole("button", { name: "Удалить Лишний счёт.xlsx" }).click();
+  await expect(invoices).toBeFocused();
+  await expect(page.getByText("Счёт.pdf", { exact: true })).toBeVisible();
+  await expect(page.getByText("Второй счёт.xlsx", { exact: true })).toBeVisible();
+  await expect(page.getByText("Лишний счёт.xlsx", { exact: true })).toHaveCount(0);
+  expect(await page.locator("html").evaluate((root) => root.scrollWidth)).toBe(320);
   await page.getByRole("button", { name: "Сопоставить позиции" }).click();
   const finalize = page.getByRole("button", { name: "Подготовить Excel" });
   await expect(finalize).toBeDisabled();
   expect(uploads).toHaveLength(1);
   expect(uploads[0]).toContain('name="mode"\r\n\r\ntransit-invoices');
-  expect(uploads[0]).toContain('name="source_file"; filename="Заказ.xlsx"');
+  expect(uploads[0]).toContain(`name="source_file"; filename="${longName}"`);
   expect(uploads[0]).toContain('name="invoice_files"; filename="Счёт.pdf"');
   expect(uploads[0]).toContain('name="invoice_files"; filename="Второй счёт.xlsx"');
 
   await page.getByRole("button", { name: "На проверку 2" }).click();
   await page.getByRole("button", { name: "Выбрать товар для 0002" }).click();
   const picker = page.getByRole("dialog", { name: "Товар в актуальной таблице" });
+  await expect(picker.getByRole("button", { name: "Применить" })).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Выбрать товар для 0002" })).toBeFocused();
+  await page.getByRole("button", { name: "Выбрать товар для 0002" }).click();
   await picker.getByRole("searchbox", { name: "Найти товар в актуальной таблице" }).fill("гель");
   await picker.getByRole("radio", { name: "0002 · Гель из таблицы Строка 5" }).check();
   await picker.getByRole("button", { name: "Применить" }).click();
@@ -165,8 +181,14 @@ test("invoice flow assigns a row manually and confirms remaining unmatched items
   await page.getByRole("button", { name: "На проверку 1" }).click();
   await expect(page.getByRole("row", { name: /Гель из счёта/ })).toHaveCount(0);
   await expect(page.getByRole("row", { name: /Маска из счёта/ })).toBeVisible();
-  expect(await page.getByRole("region", { name: "Таблица сверки" }).evaluate((table) => table.scrollWidth > table.clientWidth)).toBe(true);
-  expect(await page.locator("html").evaluate((root) => root.scrollWidth)).toBe(390);
+  const review = page.getByRole("region", { name: "Таблица сверки" });
+  expect(await review.evaluate((table) => table.scrollWidth === table.clientWidth)).toBe(true);
+  expect(await page.locator("html").evaluate((root) => root.scrollWidth)).toBe(320);
+  await page.setViewportSize({ width: 360, height: 320 });
+  await page.getByRole("button", { name: "Выбрать товар для 0003" }).click();
+  await expect(picker.getByRole("button", { name: "Применить" })).toBeInViewport();
+  await picker.getByRole("button", { name: "Закрыть" }).click();
+  await page.setViewportSize({ width: 320, height: 700 });
   await expect(finalize).toBeDisabled();
   await page.getByRole("checkbox", { name: /Отдельно выгрузить несопоставленные позиции \(1\)/ }).check();
   await finalize.click();
@@ -185,10 +207,12 @@ test("invoice flow assigns a row manually and confirms remaining unmatched items
 });
 
 test("resuming a finalizing workbook locks edits and a rejected retry keeps the previous export", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
   const { submissions } = await routeWorkbookTask(page, {
     kind: "warehouse_balance", tyumen_share: 30,
     balance: { rows: [
       { key: "cream", article: "0001", name: "Крем", delivery_stock: 50, tyumen_stock: 10, quantity: 8 },
+      ...Array.from({ length: 40 }, (_, index) => ({ key: `product-${index}`, article: String(index + 2), name: `Товар ${index + 2}`, delivery_stock: 10, tyumen_stock: 3, quantity: 1 })),
     ] },
   }, [{ id: "balance", name: "balance.xlsx", label: "Таблица перемещения" }], { hasPreviousExport: true });
   let status = "finalizing";
@@ -207,11 +231,15 @@ test("resuming a finalizing workbook locks edits and a rejected retry keeps the 
   await expect(quantity).toBeEnabled();
   const download = page.getByRole("button", { name: "Таблица перемещения" });
   await expect(download).toBeVisible();
+  const review = page.getByRole("region", { name: "Таблица сверки" });
+  expect(await review.evaluate((table) => table.scrollHeight > table.clientHeight)).toBe(true);
 
   await quantity.fill("2.0");
-  const finalize = page.getByRole("button", { name: "Подготовить Excel" });
+  const finalize = page.getByRole("button", { name: "Обновить Excel" });
   await finalize.click();
   await expect(page.getByRole("alert")).toHaveText("Проверьте количество для перемещения.");
+  await expect(page.getByRole("alert")).toBeFocused();
+  await expect(page.getByRole("alert")).toBeInViewport();
   await expect(quantity).toHaveValue("2.0");
   await expect(download).toBeVisible();
   await expect(page.getByText("Последняя готовая выгрузка")).toBeVisible();
