@@ -1,6 +1,21 @@
-# calculation-service
+# calculation-service — Расчёт заказа и распределения
 
 Внутренний stateless gRPC-сервис расчетов заказа. Он выполняет ABC-классификацию, рассчитывает рекомендуемое и скорректированное количество, строит северный план распределения, планирует заказ до суммы и проверяет ручные правки. Сервис принимает уже структурированные строки и не читает Excel, не определяет бренд и не хранит результаты. Браузер бюджет не считает.
+
+## Роль в системе
+
+```mermaid
+flowchart LR
+    Worker["document-worker"] -->|"Продажи, остатки и потребности"| Calc["calculation-service"]
+    Calc -->|"Рекомендации и план распределения"| Worker
+    Gateway["gateway-service"] -->|"Целевая сумма и данные позиций"| Calc
+    Calc -->|"Количества и итоговая стоимость"| Gateway
+    class Calc focus
+    classDef focus fill:#DCEEFF,stroke:#376697,color:#152943
+```
+
+См. [планирование до целевой суммы](./internal/service/calculation/budget.go) и
+[gRPC-клиент воркера](../document-service/internal/clients/calculation/grpc.go).
 
 ## Быстрый старт
 

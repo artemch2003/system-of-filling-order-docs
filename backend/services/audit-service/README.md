@@ -1,6 +1,21 @@
-# audit-service
+# audit-service — Журнал событий платформы
 
 Внутренний gRPC-сервис хранения аудиторских событий Order Fill. Сервис записывает события и возвращает их в хронологическом порядке; он не предоставляет публичный HTTP API и не определяет, какие действия должны считаться аудитируемыми.
+
+## Роль в системе
+
+```mermaid
+flowchart LR
+    Gateway["gateway-service"] -->|"gRPC · запись и чтение событий"| Audit["audit-service"]
+    Audit -->|"Журнал событий"| DB[("PostgreSQL")]
+    Audit -->|"Роль и компания при чтении"| Identity["identity-service"]
+    class Audit focus
+    classDef focus fill:#DCEEFF,stroke:#376697,color:#152943
+```
+
+Шлюз передаёт события административных действий и приёма почты. Сервис при чтении определяет, события каких компаний доступны пользователю.
+
+[Запись и выборка событий](./internal/transport/grpcapi/server.go) · [HTTP-обработчик аудита](../gateway-service/internal/transport/httpapi/admin.go)
 
 ## Ответственность и возможности
 

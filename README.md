@@ -6,7 +6,7 @@
 и скачивает результат.
 
 [Задача](#задача-и-сценарии) · [Стек](#стек-технологий) ·
-[Архитектура](#архитектура) · [Запуск](#быстрый-старт) ·
+[Архитектура](#архитектура) · [Микросервисы](#микросервисы) · [Запуск](#быстрый-старт) ·
 [API](#api-и-контракты)
 
 ## Задача и сценарии
@@ -150,47 +150,55 @@ make down
 
 ## Архитектура
 
-```mermaid
-flowchart LR
-    Operator["Оператор"] -->|"Работа с заказом"| UI["React + nginx"]
-    UI -->|"/api · HTTP"| Gateway["API Gateway · Go"]
+В backend **12 микросервисов на Go и 13 процессов в Docker Compose**.
+`document-service` собирается в два процесса из одного модуля:
+`document-api` обслуживает внутренние запросы анализа и предпросмотра, а
+`document-worker` выполняет фоновые задания. Frontend, PostgreSQL, Redis и
+MinIO дополняют этот состав.
 
-    subgraph Processing["Обработка заказов"]
-        Jobs["Job Service"]
-        Queue[("Redis Stream")]
-        Worker["Document Worker"]
-        Rules["Бренды · сопоставление · расчёт"]
-        Files["File Service"]
-        Objects[("MinIO / S3 · документы")]
-        Jobs -->|"публикация"| Queue
-        Queue -->|"чтение"| Worker
-        Worker -->|"gRPC · результат"| Jobs
-        Worker -->|"gRPC"| Rules
-        Worker -->|"gRPC"| Files
-        Files --> Objects
+```mermaid
+flowchart TB
+    Browser["Браузер"] --> UI["Frontend · React и nginx"]
+    UI -->|"HTTP /api"| Gateway["gateway-service"]
+    Mail["CloudMailin"] -->|"HTTP webhook"| Gateway
+
+    subgraph Access["Учётные записи и аудит"]
+        direction TB
+        Identity["identity-service"] --> TOTP["twofa-service"]
+        Identity --> Passkey["passkey-service"]
+        Audit["audit-service"]
     end
 
-    Gateway -->|"gRPC"| Jobs
-    Gateway -->|"gRPC"| Files
-    Gateway -->|"gRPC"| Access["Identity · TOTP · Passkeys"]
-    Gateway -->|"gRPC"| Audit["Audit Service"]
-    Jobs --> DB[("PostgreSQL")]
-    Files --> DB
-    Access --> DB
-    Audit --> DB
+    subgraph Order["Документы и расчёты"]
+        direction TB
+        Jobs["job-service"] --> Queue[("Redis Stream")]
+        Queue -->|"доставка задания"| Worker["document-worker"]
+        Worker -->|"результат"| Jobs
+        Worker --> Files["file-service"]
+        Worker --> Brand["brand-service"]
+        Worker --> Matching["matching-service"]
+        Worker --> Calculation["calculation-service"]
+        DocAPI["document-api"] --> Files
+        DocAPI --> Brand
+    end
+
+    Gateway -->|"gRPC"| Access
+    Gateway -->|"gRPC · задания и файлы"| Order
+    Gateway -->|"gRPC · входящие письма"| Inbound["inbound-service"]
 
     classDef entry fill:#DCEEFF,stroke:#376697,color:#152943
     classDef process fill:#E2F4EC,stroke:#43816A,color:#133B2C
     classDef storage fill:#FFF0D7,stroke:#936623,color:#4D300B
-    class Operator,UI,Gateway entry
-    class Jobs,Worker,Rules,Files,Access,Audit process
-    class Queue,Objects,DB storage
+    class Browser,UI,Gateway,Mail entry
+    class Identity,TOTP,Passkey,Audit,Jobs,Files,DocAPI,Worker,Matching,Brand,Calculation,Inbound process
+    class Queue storage
 ```
 
-На схеме показан маршрут обработки заказа и связанные хранилища. Цветом
-выделены вход в систему, Go-сервисы и инфраструктура. В
-[архитектурном описании](./docs/ARCHITECTURE.md) есть диаграмма
-последовательности и схема приёма почты 1С.
+Стрелки из gateway к группам показывают вход в соответствующие части системы.
+Точный список связей приведён в [описании gateway](./backend/services/gateway-service/README.md).
+`document-api` и `document-worker` показаны отдельно, поскольку запускаются
+в разных контейнерах. В [архитектурном описании](./docs/ARCHITECTURE.md)
+есть диаграмма жизненного цикла заказа и схема приёма почты 1С.
 
 Браузер обращается только к `gateway-service`. Frontend-контейнер отдаёт
 статические файлы через nginx и проксирует same-origin запросы `/api/` в
@@ -200,6 +208,9 @@ HTTP-запрос открытым: `job-service` публикует сообщ�
 
 ### Микросервисы
 
+Название сервиса ведёт в его README со схемой связей, контрактом,
+инструкциями по запуску и тестами.
+
 | Сервис | Ответственность | Интерфейсы | Состояние |
 | --- | --- | --- | --- |
 | [`gateway-service`](./backend/services/gateway-service/README.md) | Публичный HTTP API, сессии на edge, CORS/CSRF, валидация и оркестрация | HTTP `:8080`; gRPC clients | Stateless |
@@ -208,12 +219,12 @@ HTTP-запрос открытым: `job-service` публикует сообщ�
 | [`passkey-service`](./backend/services/passkey-service/README.md) | WebAuthn credentials и ceremonies | gRPC `:9093`; health `:8084` | PostgreSQL + Redis |
 | [`job-service`](./backend/services/job-service/README.md) | Jobs, статусы, отчёты, файлы результата и публикация сообщений | gRPC `:9094`; health `:8085` | PostgreSQL + Redis |
 | [`file-service`](./backend/services/file-service/README.md) | Метаданные файлов и единственная граница object storage | gRPC `:9095`; health `:8086` | PostgreSQL + S3 |
-| [`document-service`](./backend/services/document-service/README.md) | Excel-анализ, preview и асинхронная обработка документов | gRPC API `:9096`; health `:8087`/`:8092` | Redis consumer; файлы через file-service |
+| [`document-service`](./backend/services/document-service/README.md) | `document-api` анализирует Excel и строит предпросмотр. `document-worker` выполняет фоновые задания | API gRPC `:9096`, health `:8087`; worker health `:8092` | Redis Stream для воркера. Файлы через `file-service` |
 | [`matching-service`](./backend/services/matching-service/README.md) | Нормализация и решение о соответствии товарных строк | gRPC `:9097`; health `:8088` | Stateless |
-| [`brand-service`](./backend/services/brand-service/README.md) | Каталог брендов, правила и определение бренда | gRPC `:9098`; health `:8089` | Статические правила |
+| [`brand-service`](./backend/services/brand-service/README.md) | Каталог брендов, правила и определение бренда | gRPC `:9098`; health `:8089` | Встроенный каталог и изменения политик в PostgreSQL |
 | [`calculation-service`](./backend/services/calculation-service/README.md) | Расчёт заказа, округления, ручные правки, план «Север» и заказ до суммы | gRPC `:9099`; health `:8090` | Stateless |
 | [`audit-service`](./backend/services/audit-service/README.md) | Запись и выборка audit-событий | gRPC `:9100`; health `:8091` | PostgreSQL |
-| [`inbound-service`](./backend/services/inbound-service/README.md) | Приём входящей почты 1С и изолированный контур хранения вложений | gRPC `:9101`; health `:8093` | PostgreSQL + S3 (отдельные инстансы) |
+| [`inbound-service`](./backend/services/inbound-service/README.md) | Приём входящей почты 1С и изолированный контур хранения вложений | gRPC `:9101`; health `:8093` | Отдельная PostgreSQL и отдельный S3-бакет |
 
 Порты внутренних сервисов опубликованы только внутри Compose-сети. На host по
 умолчанию доступны лишь frontend, gateway, PostgreSQL, Redis и MinIO.

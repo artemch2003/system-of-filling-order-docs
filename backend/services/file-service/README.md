@@ -1,6 +1,23 @@
-# file-service
+# file-service — Хранение файлов и архивов
 
 Внутренний gRPC-сервис бинарных объектов Order Fill. Он владеет содержимым файлов и их метаданными, предоставляет загрузку/чтение и сборку ZIP-архивов, но не разбирает Excel и не определяет бизнес-смысл документов.
+
+## Роль в системе
+
+```mermaid
+flowchart LR
+    Gateway["gateway-service"] -->|"Загрузка и скачивание"| Files["file-service"]
+    Docs["document-service"] -->|"Книги и результаты"| Files
+    Jobs["job-service"] -->|"Метаданные входов"| Files
+    Files -->|"Проверка доступа пользователя"| Identity["identity-service"]
+    Files -->|"Метаданные"| DB[("PostgreSQL")]
+    Files -->|"Содержимое файлов"| S3[("MinIO / S3")]
+    class Files focus
+    classDef focus fill:#DCEEFF,stroke:#376697,color:#152943
+```
+
+См. [реализацию загрузки](./internal/service/files/put.go) и
+[проверку доступа в gRPC-слое](./internal/transport/grpcapi/server.go).
 
 ## Ответственность и возможности
 
@@ -65,7 +82,7 @@ HTTP-интерфейс:
 - локальный `backend/pkg` для gRPC transport, health и JSON-логов;
 - `github.com/minio/minio-go/v7` `v7.3.0` для S3-compatible object storage;
 - `github.com/jackc/pgx/v5` `v5.10.0` для метаданных в PostgreSQL;
-- `gateway-service`, `job-service` и `document-service` — подтверждённые внутренние клиенты. Сам file-service не вызывает другие gRPC-сервисы.
+- `gateway-service`, `job-service` и `document-service` — внутренние клиенты. Для запросов от пользователя сервис получает сведения об акторе из `identity-service` и проверяет доступ к файлам компании.
 
 ## Конфигурация
 

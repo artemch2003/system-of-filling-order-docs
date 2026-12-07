@@ -1,8 +1,27 @@
-# document-service
+# document-service — Анализ и формирование документов
 
 Сервис чтения, анализа и изменения Excel-книг. Репозиторий собирает два процесса из одного Go-модуля: `document-api` предоставляет синхронный gRPC API для анализа загрузок и построения preview, а `document-worker` получает задания из Redis Stream и выполняет полный pipeline заполнения заказа или северного объединения.
 
 `document-service` владеет форматом Excel и представлением отчета, но делегирует хранение файлов в `file-service`, состояние заданий в `job-service`, правила бренда в `brand-service`, расчеты в `calculation-service` и сопоставление товаров в `matching-service`.
+
+## Роль в системе
+
+```mermaid
+flowchart LR
+    Queue[("Redis Stream")] -->|"Задания"| Worker["document-worker"]
+    Worker -->|"Прогресс и результат"| Jobs["job-service"]
+    Worker -->|"Сопоставление и расчёт"| Rules["matching-service / calculation-service"]
+    Worker -->|"Чтение и запись файлов"| Files["file-service"]
+    Worker -->|"Правила бренда"| Brand["brand-service"]
+    API["document-api"] -->|"Книги и предпросмотр"| Files
+    API -->|"Определение бренда"| Brand
+    class API,Worker focus
+    classDef focus fill:#DCEEFF,stroke:#376697,color:#152943
+```
+
+[Внутренний API](#document-api) обслуживает синхронные запросы анализа и
+предпросмотра. [Воркер](#document-worker) читает очередь и выполняет стадии
+обработки и финализации заказа.
 
 ## Быстрый старт
 

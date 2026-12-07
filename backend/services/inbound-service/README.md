@@ -1,6 +1,22 @@
-# inbound-service
+# inbound-service — Приём писем и вложений из 1С
 
 Внутренний gRPC-сервис, который принимает входящую почту 1С, доставленную CloudMailin на шлюз webhook-ом, и сохраняет её в изолированный контур хранения: отдельный инстанс PostgreSQL и отдельный S3-бакет `order-fill-inbound`. Сервис не читает Excel-файлы, не запускает обработку заказов и не общается с бизнес-сервисами в hot path приёма.
+
+## Роль в системе
+
+```mermaid
+flowchart LR
+    CloudMailin["CloudMailin"] -->|"HTTP webhook"| Gateway["gateway-service"]
+    Gateway -->|"gRPC · IngestWebhook"| Inbound["inbound-service"]
+    Inbound -->|"Метаданные писем"| DB[("Отдельная PostgreSQL")]
+    Inbound -->|"Файлы писем и вложений"| S3[("Отдельный S3-бакет")]
+    class Inbound focus
+    classDef focus fill:#DCEEFF,stroke:#376697,color:#152943
+```
+
+Полученное письмо относится к компании по адресу отправителя. Оператор может просмотреть принятые письма и скачать вложения через шлюз.
+
+[Обработка входящих писем](./internal/service/inbound/inbound.go) · [HTTP-обработчики приёма](../gateway-service/internal/transport/httpapi/inbound.go)
 
 ## Быстрый старт
 

@@ -1,8 +1,24 @@
-# passkey-service
+# passkey-service — Регистрация ключей и вход через WebAuthn
 
 `passkey-service` — внутренний gRPC-сервис WebAuthn/passkey. Он проводит регистрацию и аутентификацию credentials, хранит публичные credential-данные и счетчики подписей и держит короткоживущие одноразовые WebAuthn ceremony sessions.
 
 Приватные ключи остаются в аутентификаторе пользователя и сервисом не принимаются. Выпуск cookie-сессии и проверка активности пользователя находятся в `identity-service`; passkey-service после успешного assertion возвращает только `user_id`.
+
+## Роль в системе
+
+```mermaid
+flowchart LR
+    Gateway["gateway-service"] -->|"Регистрация ключа и начало входа"| Passkey["passkey-service"]
+    Identity["identity-service"] -->|"Завершение входа"| Passkey
+    Passkey -->|"Открытые ключи и счётчики подписей"| DB[("PostgreSQL")]
+    Passkey -->|"Одноразовые данные WebAuthn"| Redis[("Redis")]
+    class Passkey focus
+    classDef focus fill:#DCEEFF,stroke:#376697,color:#152943
+```
+
+Шлюз запрашивает параметры WebAuthn для браузера. При входе `identity-service` получает идентификатор пользователя после проверки подписи и создаёт сессию.
+
+[Логика WebAuthn](./internal/service/passkey/passkey.go) · [HTTP-обработчики](../gateway-service/internal/transport/httpapi/auth.go)
 
 ## Быстрый старт
 

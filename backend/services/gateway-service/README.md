@@ -1,8 +1,24 @@
-# gateway-service
+# gateway-service — HTTP-шлюз для интерфейса и интеграций
 
 `gateway-service` — единственная публичная точка входа в backend Order Fill. Сервис принимает HTTP-запросы браузера, проверяет cookie-сессию через `identity-service` и преобразует запросы в вызовы внутренних gRPC-сервисов.
 
 Сервис не выполняет обработку Excel-файлов, не хранит пользователей, задания и объекты и не выпускает сессии самостоятельно. Владельцами этих данных остаются соответствующие внутренние сервисы.
+
+## Роль в системе
+
+```mermaid
+flowchart LR
+    Browser["Браузер"] -->|"HTTP /api"| Proxy["nginx"]
+    Proxy --> Gateway["gateway-service"]
+    Gateway -->|"gRPC · проверка сессии"| Identity["identity-service"]
+    Gateway -->|"gRPC · файлы и задания"| Orders["file-service / job-service"]
+    class Gateway focus
+    classDef focus fill:#DCEEFF,stroke:#376697,color:#152943
+```
+
+На схеме показан путь запроса из браузера при работе с заказом. В HTTP-слое шлюз проверяет входные данные и передаёт действие внутреннему сервису.
+
+[Обработчики HTTP](./internal/transport/httpapi/router.go) · [Публичный OpenAPI](./api/openapi.yaml)
 
 ## Быстрый старт
 

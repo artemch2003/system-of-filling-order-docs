@@ -1,8 +1,24 @@
-# identity-service
+# identity-service — Пользователи, компании и сессии
 
 `identity-service` — внутренний gRPC-сервис идентификации и авторизации Order Fill. Он владеет компаниями, пользователями, паролями, приглашениями и cookie-сессиями и остается единственным сервисом, который выпускает сессионные токены.
 
 Сервис не хранит TOTP-секреты и passkey credentials: при настроенных адресах он делегирует проверку второго фактора в `twofa-service`, а завершение WebAuthn-входа и проверку наличия ключей — в `passkey-service`.
+
+## Роль в системе
+
+```mermaid
+flowchart LR
+    Gateway["gateway-service"] -->|"gRPC · вход и проверка сессии"| Identity["identity-service"]
+    Identity -->|"Пользователи и сессии"| DB[("PostgreSQL")]
+    Identity -->|"Проверка кода"| TOTP["twofa-service"]
+    Identity -->|"Проверка подписи"| WebAuthn["passkey-service"]
+    class Identity focus
+    classDef focus fill:#DCEEFF,stroke:#376697,color:#152943
+```
+
+После успешного входа сервис создаёт сессию. Шлюз отправляет её токен в cookie и обращается к сервису для проверки следующих запросов.
+
+[Вход по паролю](./internal/service/auth/login.go) · [Завершение входа с passkey](./internal/transport/grpcapi/finish_passkey_login.go)
 
 ## Быстрый старт
 

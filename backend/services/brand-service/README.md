@@ -1,6 +1,21 @@
-# brand-service
+# brand-service — Каталог брендов и правила бланков
 
 Внутренний gRPC-сервис, который хранит правила обработки поддерживаемых брендов и определяет бренд по группе номенклатуры из выгрузки 1С. Сервис не читает Excel-файлы и не рассчитывает заказ.
+
+## Роль в системе
+
+```mermaid
+flowchart LR
+    Docs["document-api / document-worker"] -->|"Обнаружение бренда и чтение правил"| Brand["brand-service"]
+    Gateway["gateway-service"] -->|"Чтение и правка политик"| Brand
+    Brand --> Defaults["Встроенный каталог"]
+    Brand -->|"Изменённые правила"| DB[("PostgreSQL")]
+    class Brand focus
+    classDef focus fill:#DCEEFF,stroke:#376697,color:#152943
+```
+
+См. [чтение и изменение правил](./internal/service/brands/brands.go) и
+[HTTP-обработчики администрирования](../gateway-service/internal/transport/httpapi/brand_rules.go).
 
 ## Быстрый старт
 

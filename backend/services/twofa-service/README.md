@@ -1,8 +1,24 @@
-# twofa-service
+# twofa-service — Второй фактор и коды восстановления
 
 `twofa-service` — внутренний gRPC-сервис TOTP-второго фактора. Он создает и проверяет TOTP credentials, шифрует TOTP-секреты перед сохранением, выпускает одноразовые recovery codes и ограничивает число неуспешных проверок.
 
 Сервис не проверяет пароль пользователя и не выпускает cookie-сессии. Password login и сессии принадлежат `identity-service`; публичные setup/enable/disable endpoints предоставляет `gateway-service`.
+
+## Роль в системе
+
+```mermaid
+flowchart LR
+    Gateway["gateway-service"] -->|"Настройка TOTP"| TOTP["twofa-service"]
+    Identity["identity-service"] -->|"Проверка кода при входе"| TOTP
+    TOTP -->|"Учётные данные TOTP и коды восстановления"| DB[("PostgreSQL")]
+    TOTP -->|"Лимит попыток"| Redis[("Redis")]
+    class TOTP focus
+    classDef focus fill:#DCEEFF,stroke:#376697,color:#152943
+```
+
+Настройка начинается в профиле пользователя. При следующем входе `identity-service` передаёт код на проверку до выпуска сессии.
+
+[Логика второго фактора](./internal/service/twofa/twofa.go) · [Вход с TOTP](../identity-service/internal/service/auth/complete_two_factor.go)
 
 ## Быстрый старт
 

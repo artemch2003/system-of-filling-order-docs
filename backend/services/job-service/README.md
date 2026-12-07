@@ -1,6 +1,24 @@
-# job-service
+# job-service — Жизненный цикл заданий
 
 Внутренний gRPC-сервис жизненного цикла задач Order Fill. Он хранит состояние задач, снимок режима сопоставления компании, отчёты и ссылки на файлы, а также публикует команды обработки в Redis Stream. Сам сервис не обрабатывает Excel и не хранит бинарные файлы.
+
+## Роль в системе
+
+```mermaid
+flowchart LR
+    Gateway["gateway-service"] -->|"Создание и правки"| Jobs["job-service"]
+    Jobs -->|"Метаданные входов"| Files["file-service"]
+    Jobs -->|"Настройки компании"| Identity["identity-service"]
+    Jobs -->|"Статусы и отчёты"| DB[("PostgreSQL")]
+    Jobs -->|"process / finalize"| Queue[("Redis Stream")]
+    Queue --> Worker["document-worker"]
+    Worker -->|"Прогресс и результат"| Jobs
+    class Jobs focus
+    classDef focus fill:#DCEEFF,stroke:#376697,color:#152943
+```
+
+См. [создание задания](./internal/service/jobs/create.go) и
+[постановку финализации в очередь](./internal/service/jobs/submit_edits.go).
 
 ## Ответственность и возможности
 
@@ -32,18 +50,6 @@ internal/storage/postgres/   jobs/job_reports через pgx
 internal/storage/memory/     непостоянный store для разработки
 internal/migrate/            встроенные SQL-миграции
 internal/transport/grpcapi/  protobuf/gRPC adapter
-```
-
-Основной поток:
-
-```text
-gateway-service
-  -> file-service: метаданные входов
-  -> identity-service: matching_mode и order_profile компании
-  -> job-service: запись queued + XADD stage=process
-  -> document-worker: обработка и progress
-  -> job-service: report/files + needs_review или completed
-  -> XADD stage=finalize после ручных правок
 ```
 
 ## API
