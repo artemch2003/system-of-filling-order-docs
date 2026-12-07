@@ -30,6 +30,27 @@ func TestReadLimitedRejectsOversize(t *testing.T) {
 	}
 }
 
+func TestArchiveConcurrentAccountingAtLimit(t *testing.T) {
+	t.Parallel()
+	a := &archive{uncompressed: maxArchiveUncompressed - 1}
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			<-start
+			results <- a.consume(1)
+		}()
+	}
+	close(start)
+	first, second := <-results, <-results
+	if (first == nil) == (second == nil) {
+		t.Fatalf("expected exactly one successful charge, got %v and %v", first, second)
+	}
+	if a.uncompressed != maxArchiveUncompressed {
+		t.Fatalf("accounted %d bytes, want %d", a.uncompressed, maxArchiveUncompressed)
+	}
+}
+
 func TestReadArchiveRejectsTooManyEntries(t *testing.T) {
 	t.Parallel()
 	var buffer bytes.Buffer

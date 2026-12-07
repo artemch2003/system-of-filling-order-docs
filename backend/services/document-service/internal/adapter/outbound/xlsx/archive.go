@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"sync"
 )
 
 const (
@@ -32,6 +33,7 @@ type part struct {
 type archive struct {
 	parts        []*part
 	index        map[string]*part
+	budgetMu     sync.Mutex
 	uncompressed int
 }
 
@@ -156,6 +158,8 @@ func readRaw(file *zip.File) ([]byte, error) {
 }
 
 func (a *archive) consume(n int) error {
+	a.budgetMu.Lock()
+	defer a.budgetMu.Unlock()
 	if n > maxUncompressedEntry || a.uncompressed+n > maxArchiveUncompressed {
 		return fmt.Errorf("uncompressed size exceeds limit")
 	}

@@ -52,6 +52,18 @@ func TestLoadReadsCellValues(t *testing.T) {
 	}
 }
 
+func TestLoadRejectsSheetsSharingWorksheetPart(t *testing.T) {
+	rels := strings.Replace(workbookRelsXML, "/xl/worksheets/sheet2.xml", "/"+sheet1Path, 1)
+	data := buildArchive(t, []fixtureEntry{
+		{name: workbookPath, data: []byte(workbookXML)},
+		{name: workbookRelsPath, data: []byte(rels)},
+		{name: sheet1Path, data: []byte(sheet1XML)},
+	})
+	if _, err := NewCodec().Load(data); err == nil || !strings.Contains(err.Error(), "share worksheet part "+sheet1Path) {
+		t.Fatalf("expected shared worksheet part error, got %v", err)
+	}
+}
+
 func TestLoadExposesSheetAppearance(t *testing.T) {
 	book := mustLoad(t, buildFixture(t))
 	sheet := mustSheet(t, book, priceSheetName)

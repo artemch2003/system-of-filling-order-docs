@@ -42,36 +42,36 @@ ANALYZE
 PREPARE
                                                          QUERY PLAN
 -----------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=259.66..259.71 rows=20 width=56) (actual time=0.431..0.433 rows=20.00 loops=1)
+ Limit  (cost=259.66..259.71 rows=20 width=56) (actual time=0.408..0.410 rows=20.00 loops=1)
    Buffers: local hit=132
-   ->  Sort  (cost=259.66..259.91 rows=100 width=56) (actual time=0.430..0.431 rows=20.00 loops=1)
+   ->  Sort  (cost=259.66..259.91 rows=100 width=56) (actual time=0.407..0.408 rows=20.00 loops=1)
          Sort Key: received_at DESC
          Sort Method: top-N heapsort  Memory: 30kB
          Buffers: local hit=132
-         ->  Seq Scan on plan_messages  (cost=0.00..257.00 rows=100 width=56) (actual time=0.007..0.401 rows=100.00 loops=1)
+         ->  Seq Scan on plan_messages  (cost=0.00..257.00 rows=100 width=56) (actual time=0.008..0.382 rows=100.00 loops=1)
                Filter: (company_id = 'company-19'::text)
                Rows Removed by Filter: 9900
                Buffers: local hit=132
  Planning:
    Buffers: shared hit=57
- Planning Time: 0.162 ms
- Execution Time: 0.458 ms
+ Planning Time: 0.151 ms
+ Execution Time: 0.431 ms
 (14 rows)
 
 CREATE INDEX
 ANALYZE
                                                                      QUERY PLAN
 ----------------------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=0.29..59.82 rows=20 width=56) (actual time=0.018..0.031 rows=20.00 loops=1)
+ Limit  (cost=0.29..59.82 rows=20 width=56) (actual time=0.015..0.026 rows=20.00 loops=1)
    Buffers: local hit=20 read=2
-   ->  Index Scan using demo_company_received on plan_messages  (cost=0.29..297.98 rows=100 width=56) (actual time=0.017..0.029 rows=20.00 loops=1)
+   ->  Index Scan using demo_company_received on plan_messages  (cost=0.29..297.98 rows=100 width=56) (actual time=0.015..0.024 rows=20.00 loops=1)
          Index Cond: (company_id = 'company-19'::text)
          Index Searches: 1
          Buffers: local hit=20 read=2
  Planning:
    Buffers: shared hit=46, local read=1
- Planning Time: 0.165 ms
- Execution Time: 0.042 ms
+ Planning Time: 0.171 ms
+ Execution Time: 0.036 ms
 (10 rows)
 
 ROLLBACK

@@ -72,6 +72,7 @@ func (c codec) LoadWithProgress(content []byte, report spreadsheet.LoadProgress)
 		path string
 	}
 	specs := make([]sheetSpec, 0)
+	sheetByPart := make(map[*part]string)
 	for _, node := range sheets.SelectElements("sheet") {
 		name := node.SelectAttrValue("name", "")
 		target, ok := targets[relationshipID(node)]
@@ -83,6 +84,10 @@ func (c codec) LoadWithProgress(content []byte, report spreadsheet.LoadProgress)
 		if !ok {
 			return nil, fmt.Errorf("xlsx: worksheet part %s is missing", sheetPath)
 		}
+		if previous, exists := sheetByPart[sheetPart]; exists {
+			return nil, fmt.Errorf("xlsx: sheets %q and %q share worksheet part %s", previous, name, sheetPath)
+		}
+		sheetByPart[sheetPart] = name
 		specs = append(specs, sheetSpec{name: name, part: sheetPart, path: sheetPath})
 	}
 
