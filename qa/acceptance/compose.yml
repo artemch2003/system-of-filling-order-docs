@@ -1,0 +1,17 @@
+services:
+  frontend:
+    ports: !override
+      - "127.0.0.1:${ACCEPTANCE_UI_PORT:-43289}:80"
+  gateway-service:
+    environment:
+      API_ALLOWED_ORIGINS: http://127.0.0.1:${ACCEPTANCE_UI_PORT:-43289}
+    ports: !reset []
+  postgres:
+    ports: !reset []
+  inbound-postgres:
+    ports: !override
+      - "127.0.0.1::5432"
+  redis:
+    ports: !reset []
+  minio:
+    ports: !reset []

@@ -19,8 +19,9 @@ import (
 )
 
 type stubStore struct {
-	companies map[string]domain.CompanyInbound
-	saved     []domain.MessageSummary
+	companies   map[string]domain.CompanyInbound
+	saved       []domain.MessageSummary
+	attachments map[string][]domain.Attachment
 }
 
 func (s *stubStore) GetSettings(context.Context) (domain.Settings, error) {
@@ -54,18 +55,28 @@ func (s *stubStore) UpsertCompanyInbound(_ context.Context, companyID, receiveAd
 	return ci, nil
 }
 func (s *stubStore) MessageExists(context.Context, string) (bool, error) { return false, nil }
-func (s *stubStore) SaveMessage(_ context.Context, msg domain.MessageSummary, _ []domain.Attachment) error {
+func (s *stubStore) SaveMessage(ctx context.Context, msg domain.MessageSummary, _ []domain.Attachment, putObjects func(context.Context) error) error {
+	if putObjects != nil {
+		if err := putObjects(ctx); err != nil {
+			return err
+		}
+	}
 	s.saved = append(s.saved, msg)
 	return nil
 }
 func (s *stubStore) ListMessages(context.Context, string, int) ([]domain.MessageSummary, error) {
 	return s.saved, nil
 }
-func (s *stubStore) GetMessage(context.Context, string) (domain.MessageSummary, error) {
+func (s *stubStore) GetMessage(_ context.Context, id string) (domain.MessageSummary, error) {
+	for _, msg := range s.saved {
+		if msg.ID == id {
+			return msg, nil
+		}
+	}
 	return domain.MessageSummary{}, domain.ErrNotFound
 }
-func (s *stubStore) GetMessageAttachments(context.Context, string) ([]domain.Attachment, error) {
-	return nil, nil
+func (s *stubStore) GetMessageAttachments(_ context.Context, id string) ([]domain.Attachment, error) {
+	return s.attachments[id], nil
 }
 func (s *stubStore) GetAttachment(context.Context, string) (domain.Attachment, error) {
 	return domain.Attachment{}, domain.ErrNotFound
@@ -133,6 +144,33 @@ func TestGetCompanyInboundRejectsForeignCompany(t *testing.T) {
 	_, err := srv.GetCompanyInbound(ctx, req)
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("foreign company_id must be denied, got %v", err)
+	}
+}
+
+func TestGetMessageReturnsAttachmentsForOwningCompany(t *testing.T) {
+	t.Parallel()
+	srv, store := testServer(t)
+	store.saved = []domain.MessageSummary{{ID: "message-1", CompanyID: "co-1", BodyText: "hello", AttachmentCount: 1}}
+	store.attachments = map[string][]domain.Attachment{"message-1": {
+		{ID: "a1", Name: "order.txt", Size: 5, ContentType: "text/plain"},
+	}}
+	ctx := incomingRole(t, "company_owner")
+	req := &inboundv1.GetMessageRequest{Meta: &commonv1.RequestMeta{CompanyId: "co-1"}, CompanyId: "co-1", MessageId: "message-1"}
+	resp, err := srv.GetMessage(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := resp.GetMessage()
+	atts := msg.GetAttachments()
+	if msg.GetBodyText() != "hello" || len(atts) != 1 || atts[0].GetId() != "a1" || atts[0].GetName() != "order.txt" ||
+		atts[0].GetContentType() != "text/plain" || atts[0].GetSize() != 5 {
+		t.Fatalf("message detail: %v", msg)
+	}
+
+	req.CompanyId = "co-2"
+	req.Meta.CompanyId = "co-2"
+	if resp, err := srv.GetMessage(ctx, req); status.Code(err) != codes.PermissionDenied || resp != nil {
+		t.Fatalf("foreign company read: resp=%v, err=%v", resp, err)
 	}
 }
 

@@ -210,6 +210,7 @@ go test ./...
 - `GET /healthz` всегда отвечает `200`, если HTTP listener работает. `GET /readyz` вызывает `pool.Ping` только при PostgreSQL store; в memory-режиме всегда отвечает `200`.
 - Readiness не проверяет `twofa-service` и `passkey-service`.
 - При каждом старте с PostgreSQL все embedded SQL migration-файлы выполняются заново в одной транзакции; отдельной таблицы версий миграций нет, поэтому SQL обязан оставаться идемпотентным.
+- Миграция 00006 проверяет на уровне БД, что в названии компании есть хотя бы один непробельный символ, а режим сопоставления равен `standard` или `smart`. Если существующие строки нарушают правило, PostgreSQL сохраняет их и выдаёт предупреждение. Ограничение уже действует на вставки и обновления. Администратор сверяет исторические значения с владельцами, исправляет все нарушенные поля строки одним обновлением и выполняет `ALTER TABLE companies VALIDATE CONSTRAINT companies_nonblank_name` и `ALTER TABLE companies VALIDATE CONSTRAINT companies_valid_matching_mode`. [Учебная SQL-проверка](../../../qa/acceptance/identity-constraints.sql)
 - In-memory store process-local: не подходит для нескольких реплик и теряет компании, пользователей, приглашения и сессии при рестарте.
 - Bootstrap invite печатается в лог в открытом виде. Ограничьте доступ к логам и завершите активацию до истечения 72 часов.
 - Смена/потеря PostgreSQL удаляет доступ к сессиям; raw session token в БД не хранится.

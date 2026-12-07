@@ -126,3 +126,11 @@ test("needsEditResubmit is true for the first save and for dirty preview edits",
   assert.equal(needsEditResubmit({ finalized: true, dirty: false, hasDeviations: true }), false);
   assert.equal(needsEditResubmit({ finalized: false, dirty: true, hasDeviations: false }), false);
 });
+
+test("downloading an unchanged review confirms it once; later changes can restore the defaults", () => {
+  const unchanged = { finalized: false, dirty: false, hasDeviations: false };
+  assert.equal(needsEditResubmit(unchanged), false);
+  assert.equal(needsEditResubmit({ ...unchanged, confirm: true }), true);
+  assert.equal(needsEditResubmit({ ...unchanged, finalized: true, confirm: true }), false);
+  assert.equal(needsEditResubmit({ ...unchanged, finalized: true, dirty: true }), true);
+});

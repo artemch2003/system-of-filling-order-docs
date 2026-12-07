@@ -1,6 +1,6 @@
 # Test Data
 
-`scripts/test-workbook.mjs` always runs smoke tests that generate minimal workbooks in memory. These smoke tests cover portable behavior and do not require private files.
+[Учебная пара XLSX](educational/README.md) содержит вымышленные строки для воспроизводимой проверки заказа через интерфейс или HTTP API. В заполненном бланке ожидается 10 шт. по артикулу A100.
 
 Optional full-regression workbooks can be placed in `testdata/private/`. That directory is git-ignored because source workbooks may contain commercial data.
 

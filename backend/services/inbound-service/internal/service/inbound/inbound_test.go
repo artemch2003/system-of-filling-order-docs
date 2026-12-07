@@ -77,7 +77,12 @@ func (f *fakeStore) MessageExists(_ context.Context, providerMessageID string) (
 	_, ok := f.exists[providerMessageID]
 	return ok, nil
 }
-func (f *fakeStore) SaveMessage(_ context.Context, msg domain.MessageSummary, attachments []domain.Attachment) error {
+func (f *fakeStore) SaveMessage(ctx context.Context, msg domain.MessageSummary, attachments []domain.Attachment, putObjects func(context.Context) error) error {
+	if putObjects != nil {
+		if err := putObjects(ctx); err != nil {
+			return err
+		}
+	}
 	f.saved = append(f.saved, msg)
 	f.exists[msg.ProviderMessageID] = true
 	f.savedAttachments[msg.ID] = attachments

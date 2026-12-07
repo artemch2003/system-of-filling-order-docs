@@ -3,6 +3,7 @@ package inbound
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -25,7 +26,7 @@ type Store interface {
 	GetCompanyByAllowedSender(ctx context.Context, senderEmail string) (domain.CompanyInbound, error)
 	UpsertCompanyInbound(ctx context.Context, companyID, receiveAddress, senderEmail string, enabled bool) (domain.CompanyInbound, error)
 	MessageExists(ctx context.Context, providerMessageID string) (bool, error)
-	SaveMessage(ctx context.Context, msg domain.MessageSummary, attachments []domain.Attachment) error
+	SaveMessage(ctx context.Context, msg domain.MessageSummary, attachments []domain.Attachment, putObjects func(context.Context) error) error
 	ListMessages(ctx context.Context, companyID string, limit int) ([]domain.MessageSummary, error)
 	GetMessage(ctx context.Context, messageID string) (domain.MessageSummary, error)
 	GetMessageAttachments(ctx context.Context, messageID string) ([]domain.Attachment, error)
@@ -176,8 +177,17 @@ func (s *Service) IngestWebhook(ctx context.Context, rawPayload []byte) (domain.
 		return domain.MessageSummary{}, err
 	}
 
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
 	providerID := s.resolveProviderMessageID(mail)
+	msg, err := s.ingest(ctx, mail, providerID)
+	if errors.Is(err, domain.ErrAlreadyExists) {
+		return domain.MessageSummary{}, nil
+	}
+	return msg, err
+}
 
+func (s *Service) ingest(ctx context.Context, mail rawWebhook, providerID string) (domain.MessageSummary, error) {
 	exists, err := s.store.MessageExists(ctx, providerID)
 	if err != nil {
 		return domain.MessageSummary{}, err
@@ -207,7 +217,7 @@ func (s *Service) IngestWebhook(ctx context.Context, rawPayload []byte) (domain.
 	}
 
 	msgID := generateID()
-	storedAttachments, err := s.storeAttachments(ctx, inbound.CompanyID, msgID, mail.Attachments)
+	attachments, bodies, err := prepareAttachments(inbound.CompanyID, msgID, providerID, mail.Attachments)
 	if err != nil {
 		if errors.Is(err, domain.ErrAttachmentTooLarge) {
 			return s.saveMinimalMessage(ctx, providerID, subject, bodyText, bodyHTML, mail, domain.StatusErrorTooLarge, "too_large")
@@ -215,7 +225,7 @@ func (s *Service) IngestWebhook(ctx context.Context, rawPayload []byte) (domain.
 		return domain.MessageSummary{}, err
 	}
 
-	if len(storedAttachments) == 0 {
+	if len(attachments) == 0 {
 		errorCode := "no_attachments"
 		if len(filterAttachments(mail.Attachments)) > 0 {
 			errorCode = "invalid_attachments"
@@ -224,7 +234,7 @@ func (s *Service) IngestWebhook(ctx context.Context, rawPayload []byte) (domain.
 	}
 
 	var totalBytes int64
-	for _, att := range storedAttachments {
+	for _, att := range attachments {
 		totalBytes += att.Size
 	}
 
@@ -237,51 +247,46 @@ func (s *Service) IngestWebhook(ctx context.Context, rawPayload []byte) (domain.
 		ReceivedAt:        time.Now().UTC(),
 		CompanyID:         inbound.CompanyID,
 		Status:            domain.StatusReceived,
-		AttachmentCount:   int32(len(storedAttachments)), // #nosec G115 -- count is bounded by the 32MiB webhook payload
+		AttachmentCount:   int32(len(attachments)), // #nosec G115 -- count is bounded by the 32MiB webhook payload
 		TotalBytes:        totalBytes,
 		BodyText:          bodyText,
 		BodyHTML:          bodyHTML,
 	}
-	if err := s.store.SaveMessage(ctx, msg, storedAttachments); err != nil {
+	putObjects := func(ctx context.Context) error {
+		for i, att := range attachments {
+			if err := s.objects.Put(ctx, att.ObjectKey, bytes.NewReader(bodies[i]), att.Size, att.ContentType); err != nil {
+				return fmt.Errorf("store inbound attachment object: %w", err)
+			}
+		}
+		return nil
+	}
+	if err := s.store.SaveMessage(ctx, msg, attachments, putObjects); err != nil {
 		return domain.MessageSummary{}, err
 	}
 	s.store.IncrWebhookCount(ctx, false)
 	return msg, nil
 }
 
-func (s *Service) storeAttachments(ctx context.Context, companyID string, msgID string, attachments []rawAttachment) ([]domain.Attachment, error) {
-	filtered := filterAttachments(attachments)
-	if len(filtered) == 0 {
-		return nil, nil
-	}
-
-	var stored []domain.Attachment
-	for _, att := range filtered {
+func prepareAttachments(companyID, msgID, providerID string, attachments []rawAttachment) ([]domain.Attachment, [][]byte, error) {
+	var metadata []domain.Attachment
+	var bodies [][]byte
+	providerHash := sha256.Sum256([]byte(providerID))
+	for i, att := range filterAttachments(attachments) {
 		data, err := base64.StdEncoding.DecodeString(att.Content)
 		if err != nil {
 			continue
 		}
 		if int64(len(data)) > maxAttachmentBytes {
-			return nil, domain.ErrAttachmentTooLarge
+			return nil, nil, domain.ErrAttachmentTooLarge
 		}
-		attID := generateID()
-		objectKey := fmt.Sprintf("inbound/%s/%s/%s", companyID, msgID, attID)
-		if err := s.objects.Put(ctx, objectKey, bytes.NewReader(data), int64(len(data)), att.ContentType); err != nil {
-			return nil, fmt.Errorf("store inbound attachment object: %w", err)
-		}
-		stored = append(stored, domain.Attachment{
-			ID:          attID,
-			MessageID:   msgID,
-			Name:        att.FileName,
-			ContentType: contentType(att.FileName, att.ContentType),
-			Size:        int64(len(data)),
-			ObjectKey:   objectKey,
+		objectKey := fmt.Sprintf("inbound/%s/%x/%d-%x", companyID, providerHash, i, sha256.Sum256(data))
+		metadata = append(metadata, domain.Attachment{
+			ID: generateID(), MessageID: msgID, Name: att.FileName,
+			ContentType: contentType(att.FileName, att.ContentType), Size: int64(len(data)), ObjectKey: objectKey,
 		})
+		bodies = append(bodies, data)
 	}
-	if len(stored) == 0 {
-		return nil, nil
-	}
-	return stored, nil
+	return metadata, bodies, nil
 }
 
 func (s *Service) saveMinimalMessage(ctx context.Context, providerID, subject, _, _ string, mail rawWebhook, status domain.InboundStatus, errorCode string) (domain.MessageSummary, error) {
@@ -296,7 +301,7 @@ func (s *Service) saveMinimalMessage(ctx context.Context, providerID, subject, _
 		ErrorCode:         errorCode,
 	}
 
-	if err := s.store.SaveMessage(ctx, msg, nil); err != nil {
+	if err := s.store.SaveMessage(ctx, msg, nil, nil); err != nil {
 		return domain.MessageSummary{}, err
 	}
 	s.store.IncrWebhookCount(ctx, true)

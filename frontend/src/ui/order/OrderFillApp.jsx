@@ -270,10 +270,11 @@ export function OrderFillApp({ companyId, canSelectCompany = false, resumeJob, o
     submitAndPreview();
   }
 
-  async function persistEditsIfNeeded() {
+  async function persistEditsIfNeeded({ confirm = false } = {}) {
     if (!needsEditResubmit({
       finalized,
       dirty: editsDirty,
+      confirm,
       hasDeviations: hasManualDeviations(rows, edits),
     }) && includeBlankStocks === finalizedIncludeBlankStocks) {
       return false;
@@ -303,7 +304,6 @@ export function OrderFillApp({ companyId, canSelectCompany = false, resumeJob, o
       setStatus("Открываю файлы...");
       const listed = await listJobFiles(jobId);
       setOutputFiles(listed.files);
-      setFinalized(true);
       setStage("preview");
       setStatus("Собираю сетку...");
     } catch (err) {
@@ -336,7 +336,7 @@ export function OrderFillApp({ companyId, canSelectCompany = false, resumeJob, o
     }
     setBusy(true);
     try {
-      await persistEditsIfNeeded();
+      await persistEditsIfNeeded({ confirm: true });
       setStatus("Скачиваю файлы...");
       const listed = await listJobFiles(jobId);
       const files = listed.files || [];

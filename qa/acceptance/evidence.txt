@@ -1,0 +1,86 @@
+Учебный прогон 7 декабря 2026 года
+PostgreSQL 18.6 · Node.js 24.12.0 · Chromium · Docker Compose
+
+Выдержки из run.log
+NOTICE:  PASS company CHECKs: one-letter name and standard/smart accepted; four blank names and unknown mode rejected (23514).
+    checklist_test.go:136: legacy: mail/attachment rows = 1/2
+    checklist_test.go:137: old sender, mail ID, company and attachment key preserved after upgrade and restart of migrations
+    checklist_test.go:176: rollback: mail/attachment rows = 0/0
+    checklist_test.go:181: rollback: mail/attachment rows = 1/2
+    checklist_test.go:191: retry-upload: mail/attachment rows = 0/0
+    checklist_test.go:195: retry-upload: mail/attachment rows = 1/2
+    checklist_test.go:230: repeat: mail/attachment rows = 1/1
+    checklist_test.go:234: 2 overlapping calls and 1 later retry succeeded; 1 mail, 1 attachment, 1 object write
+--- PASS: TestInboundDatabaseChecklist (0.08s)
+    --- PASS: TestInboundDatabaseChecklist/case7_migrate_existing_data (0.01s)
+    --- PASS: TestInboundDatabaseChecklist/case2_direct_database_constraints (0.00s)
+        --- PASS: TestInboundDatabaseChecklist/case2_direct_database_constraints/required_name (0.00s)
+        --- PASS: TestInboundDatabaseChecklist/case2_direct_database_constraints/missing_mail (0.00s)
+        --- PASS: TestInboundDatabaseChecklist/case2_direct_database_constraints/unknown_status (0.00s)
+        --- PASS: TestInboundDatabaseChecklist/case2_direct_database_constraints/negative_bytes (0.00s)
+        --- PASS: TestInboundDatabaseChecklist/case2_direct_database_constraints/negative_count (0.00s)
+        --- PASS: TestInboundDatabaseChecklist/case2_direct_database_constraints/negative_size (0.00s)
+        --- PASS: TestInboundDatabaseChecklist/case2_direct_database_constraints/duplicate_provider (0.00s)
+        --- PASS: TestInboundDatabaseChecklist/case2_direct_database_constraints/negative_settings (0.00s)
+    --- PASS: TestInboundDatabaseChecklist/case4_transaction_rollback (0.00s)
+    --- PASS: TestInboundDatabaseChecklist/case4_object_write_failure_and_retry (0.01s)
+    --- PASS: TestInboundDatabaseChecklist/case5_concurrent_delivery (0.01s)
+8 PASS: snapshot rows match after restore to edu_restored; gateway returned edu-demo and its original name.
+PASS 2 validation: empty required company name returned HTTP 400; SQL row count 0
+PASS offline save: error displayed; both inputs retained; SQL returned zero rows
+PASS 1 CRUD: UI + SQL standard/active → smart/active → smart/disabled
+PASS 3 backend restart: prior session opens company; SQL persists smart/disabled
+5 PASS: concurrent HTTP deliveries and replay returned 200; SQL 1 mail / 1 attachment; downloaded bytes match.
+PASS 6 access: B read/edit HTTP 404/404; A reads own report and state stays needs_review
+PASS order_fill: Chromium upload → review → preview → two Excel downloads; PASS: blank.xlsx D2 = 10
+
+index-plan.txt
+BEGIN
+CREATE TABLE
+INSERT 0 10000
+ANALYZE
+PREPARE
+                                                         QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=259.66..259.71 rows=20 width=56) (actual time=0.431..0.433 rows=20.00 loops=1)
+   Buffers: local hit=132
+   ->  Sort  (cost=259.66..259.91 rows=100 width=56) (actual time=0.430..0.431 rows=20.00 loops=1)
+         Sort Key: received_at DESC
+         Sort Method: top-N heapsort  Memory: 30kB
+         Buffers: local hit=132
+         ->  Seq Scan on plan_messages  (cost=0.00..257.00 rows=100 width=56) (actual time=0.007..0.401 rows=100.00 loops=1)
+               Filter: (company_id = 'company-19'::text)
+               Rows Removed by Filter: 9900
+               Buffers: local hit=132
+ Planning:
+   Buffers: shared hit=57
+ Planning Time: 0.162 ms
+ Execution Time: 0.458 ms
+(14 rows)
+
+CREATE INDEX
+ANALYZE
+                                                                     QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..59.82 rows=20 width=56) (actual time=0.018..0.031 rows=20.00 loops=1)
+   Buffers: local hit=20 read=2
+   ->  Index Scan using demo_company_received on plan_messages  (cost=0.29..297.98 rows=100 width=56) (actual time=0.017..0.029 rows=20.00 loops=1)
+         Index Cond: (company_id = 'company-19'::text)
+         Index Searches: 1
+         Buffers: local hit=20 read=2
+ Planning:
+   Buffers: shared hit=46, local read=1
+ Planning Time: 0.165 ms
+ Execution Time: 0.042 ms
+(10 rows)
+
+ROLLBACK
+
+before-backup.txt
+edu-company|Учебная компания|edu-demo|smart|edu-user|edu-buyer|purchaser
+
+after-restore.txt
+edu-company|Учебная компания|edu-demo|smart|edu-user|edu-buyer|purchaser
+
+restored-api.json
+{"has_logo":false,"login_slug":"edu-demo","name":"Учебная компания"}

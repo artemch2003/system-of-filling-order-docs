@@ -111,7 +111,7 @@ func (s *Store) MessageExists(ctx context.Context, providerMessageID string) (bo
 	return exists, nil
 }
 
-func (s *Store) SaveMessage(ctx context.Context, msg domain.MessageSummary, attachments []domain.Attachment) error {
+func (s *Store) SaveMessage(ctx context.Context, msg domain.MessageSummary, attachments []domain.Attachment, putObjects func(context.Context) error) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin save message: %w", err)
@@ -119,12 +119,17 @@ func (s *Store) SaveMessage(ctx context.Context, msg domain.MessageSummary, atta
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	now := time.Now().UTC()
-	_, err = tx.Exec(ctx, `
+	inserted, err := tx.Exec(ctx, `
 		INSERT INTO inbound_message (id, provider_message_id, subject, envelope_from, envelope_to, received_at, company_id, status, error_code, attachment_count, total_bytes, body_text, body_html)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+		ON CONFLICT (provider_message_id) DO NOTHING
 	`, msg.ID, msg.ProviderMessageID, msg.Subject, msg.EnvelopeFrom, msg.EnvelopeTo, now, msg.CompanyID, string(msg.Status), msg.ErrorCode, msg.AttachmentCount, msg.TotalBytes, msg.BodyText, msg.BodyHTML)
 	if err != nil {
 		return fmt.Errorf("insert inbound message: %w", err)
+	}
+
+	if inserted.RowsAffected() == 0 {
+		return domain.ErrAlreadyExists
 	}
 
 	for _, a := range attachments {
@@ -137,6 +142,12 @@ func (s *Store) SaveMessage(ctx context.Context, msg domain.MessageSummary, atta
 		}
 	}
 
+	// Only the transaction that reserved the provider ID can upload objects.
+	if putObjects != nil {
+		if err := putObjects(ctx); err != nil {
+			return err
+		}
+	}
 	return tx.Commit(ctx)
 }
 

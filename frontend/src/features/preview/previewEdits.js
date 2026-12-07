@@ -119,6 +119,6 @@ export function isCommentOverlay(overlay) {
   return Boolean(overlay && overlay.field === "comment" && overlay.key);
 }
 
-export function needsEditResubmit({ finalized, dirty, hasDeviations } = {}) {
-  return Boolean(hasDeviations && (!finalized || dirty));
+export function needsEditResubmit({ finalized, dirty, hasDeviations, confirm = false } = {}) {
+  return finalized ? Boolean(dirty) : Boolean(confirm || hasDeviations);
 }

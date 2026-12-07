@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createCompany, disableCompany, listCompanies, updateCompany } from "../../api/auth.js";
 import { companyLoginURL, loginSlugIssue, matchingModeOptions, normalizeLoginSlug, normalizeMatchingMode, christinaProffModeOptions, normalizeChristinaProffMode } from "../../features/auth/accessPresentation.js";
 import { GhostButton, Modal, PrimaryButton } from "../widgets.jsx";
@@ -14,13 +14,54 @@ export function CompaniesScreen({ selectedId, onSelect }) {
   const [error, setError] = useState("");
   const [disableTarget, setDisableTarget] = useState(null);
 
-  function reload() {
-    listCompanies()
-      .then((payload) => setCompanies(payload.companies || []))
-      .catch(() => setCompanies([]));
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [saving, setSaving] = useState("");
+  const savingRef = useRef(false);
+  const loadVersion = useRef(0);
+
+  const reload = useCallback(async () => {
+    const version = ++loadVersion.current;
+    setLoading(true);
+    setLoadError("");
+    try {
+      const payload = await listCompanies();
+      if (version === loadVersion.current) setCompanies(payload.companies || []);
+    } catch (err) {
+      if (version === loadVersion.current) setLoadError(userFacingError(err, "Не удалось загрузить список компаний."));
+    } finally {
+      if (version === loadVersion.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    reload();
+    return () => { loadVersion.current += 1; };
+  }, [reload]);
+
+  const busy = loading || Boolean(saving) || Boolean(loadError);
+
+  async function save(label, fallback, action) {
+    if (busy || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(label);
+    setError("");
+    try {
+      await action();
+    } catch (err) {
+      setError(userFacingError(err, fallback));
+    } finally {
+      savingRef.current = false;
+      setSaving("");
+    }
   }
 
-  useEffect(reload, []);
+  function changeModes(company, matching, christina) {
+    return save("Сохраняем настройки…", "Не удалось изменить настройки компании.", async () => {
+      const updated = await updateCompany(company.id, company.name, company.login_slug, matching, christina);
+      setCompanies((items) => items.map((item) => item.id === company.id ? { ...item, ...updated } : item));
+    });
+  }
 
   const createIssue = loginSlugIssue(loginSlug);
 
@@ -32,49 +73,56 @@ export function CompaniesScreen({ selectedId, onSelect }) {
         className="space-y-3"
         onSubmit={async (event) => {
           event.preventDefault();
-          setError("");
-          try {
-            await createCompany(name, normalizeLoginSlug(loginSlug), matchingMode, christinaProffMode);
+          await save("Создаём компанию…", "Не удалось создать компанию.", async () => {
+            const company = await createCompany(name, normalizeLoginSlug(loginSlug), matchingMode, christinaProffMode);
             setName("");
             setLoginSlug("");
             setMatchingMode("standard");
             setChristinaProffMode("standard");
-            reload();
-          } catch (err) {
-            setError(userFacingError(err, "Не удалось создать компанию."));
-          }
+            setCompanies((items) => [...items, company]);
+          });
         }}
       >
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <input className="input flex-1" value={name} onChange={(event) => setName(event.target.value)} placeholder="Название" aria-label="Название" />
-          <input
-            className="input flex-1 font-mono"
-            value={loginSlug}
-            onChange={(event) => setLoginSlug(event.target.value)}
-            placeholder="Адрес входа, латиницей"
-            aria-label="Адрес входа, латиницей"
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <PrimaryButton type="submit" disabled={!name.trim() || Boolean(createIssue)}>
-            Создать
-          </PrimaryButton>
-        </div>
-        {loginSlug ? (
-          <p className="text-[13px] text-[var(--color-ink-soft)]">
-            {createIssue || (
-              <>
-                Ссылка входа: <span className="font-mono">{companyLoginURL(loginSlug)}</span>
-              </>
-            )}
-          </p>
-        ) : (
-          <p className="text-[13px] text-[var(--color-ink-faint)]">Первый адрес задаёте вы. Потом его меняет администратор компании.</p>
-        )}
-        <MatchingModePicker name="create-matching-mode" value={matchingMode} onChange={setMatchingMode} />
-        <ChristinaProffModePicker name="create-christina-proff-mode" value={christinaProffMode} onChange={setChristinaProffMode} />
+        <fieldset disabled={busy} className="min-w-0 space-y-3">
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input className="input flex-1" value={name} onChange={(event) => setName(event.target.value)} placeholder="Название" aria-label="Название" />
+            <input
+              className="input flex-1 font-mono"
+              value={loginSlug}
+              onChange={(event) => setLoginSlug(event.target.value)}
+              placeholder="Адрес входа, латиницей"
+              aria-label="Адрес входа, латиницей"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <PrimaryButton type="submit" disabled={!name.trim() || Boolean(createIssue)}>
+              Создать
+            </PrimaryButton>
+          </div>
+          {loginSlug ? (
+            <p className="text-[13px] text-[var(--color-ink-soft)]">
+              {createIssue || (
+                <>
+                  Ссылка входа: <span className="font-mono">{companyLoginURL(loginSlug)}</span>
+                </>
+              )}
+            </p>
+          ) : (
+            <p className="text-[13px] text-[var(--color-ink-faint)]">Первый адрес задаёте вы. Потом его меняет администратор компании.</p>
+          )}
+          <MatchingModePicker name="create-matching-mode" value={matchingMode} onChange={setMatchingMode} />
+          <ChristinaProffModePicker name="create-christina-proff-mode" value={christinaProffMode} onChange={setChristinaProffMode} />
+        </fieldset>
       </form>
-      {error ? <p className="text-[14px] text-[var(--color-danger)]">{error}</p> : null}
+      {loading || saving ? <p role="status">{saving || "Загружаем компании…"}</p> : null}
+      {loadError ? (
+        <div role="alert">
+          <p>{loadError}</p>
+          <GhostButton onClick={reload}>Повторить загрузку</GhostButton>
+        </div>
+      ) : null}
+      {error ? <p role="alert" className="text-[14px] text-[var(--color-danger)]">{error}</p> : null}
+      {!loading && !loadError && companies.length === 0 ? <p>Пока нет компаний.</p> : null}
       <ul data-tour="companies-list" className="divide-y divide-[var(--color-line)] rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)]">
         {companies.map((company) => (
           <li key={company.id} className="space-y-3 px-4 py-3">
@@ -88,7 +136,7 @@ export function CompaniesScreen({ selectedId, onSelect }) {
                 {company.disabled_at ? <span className="ml-2 text-[13px] font-normal text-[var(--color-ink-faint)]">выключена</span> : null}
               </button>
               {company.disabled_at ? null : (
-                <GhostButton onClick={() => setDisableTarget(company)}>Выключить</GhostButton>
+                <GhostButton disabled={busy} onClick={() => setDisableTarget(company)}>Выключить</GhostButton>
               )}
             </div>
             {company.login_slug ? (
@@ -99,42 +147,14 @@ export function CompaniesScreen({ selectedId, onSelect }) {
             <MatchingModePicker
               name={`matching-mode-${company.id}`}
               value={normalizeMatchingMode(company.matching_mode)}
-              onChange={async (mode) => {
-                if (mode === normalizeMatchingMode(company.matching_mode)) return;
-                setError("");
-                try {
-                  const updated = await updateCompany(
-                    company.id,
-                    company.name,
-                    company.login_slug,
-                    mode,
-                    normalizeChristinaProffMode(company.christina_proff_mode),
-                  );
-                  setCompanies((items) => items.map((item) => (item.id === company.id ? { ...item, ...updated } : item)));
-                } catch (err) {
-                  setError(userFacingError(err, "Не удалось сменить сопоставление."));
-                }
-              }}
+              disabled={busy}
+              onChange={(mode) => changeModes(company, mode, normalizeChristinaProffMode(company.christina_proff_mode))}
             />
             <ChristinaProffModePicker
               name={`christina-proff-mode-${company.id}`}
               value={normalizeChristinaProffMode(company.christina_proff_mode)}
-              onChange={async (mode) => {
-                if (mode === normalizeChristinaProffMode(company.christina_proff_mode)) return;
-                setError("");
-                try {
-                  const updated = await updateCompany(
-                    company.id,
-                    company.name,
-                    company.login_slug,
-                    normalizeMatchingMode(company.matching_mode),
-                    mode,
-                  );
-                  setCompanies((items) => items.map((item) => (item.id === company.id ? { ...item, ...updated } : item)));
-                } catch (err) {
-                  setError(userFacingError(err, "Не удалось сменить расчёт CHRISTINA PROFF."));
-                }
-              }}
+              disabled={busy}
+              onChange={(mode) => changeModes(company, normalizeMatchingMode(company.matching_mode), mode)}
             />
           </li>
         ))}
@@ -144,17 +164,16 @@ export function CompaniesScreen({ selectedId, onSelect }) {
           title={`Выключить ${disableTarget.name}?`}
           cancelLabel="Отмена"
           confirmLabel="Выключить"
-          onCancel={() => setDisableTarget(null)}
-          onConfirm={async () => {
+          confirmDisabled={busy}
+          onCancel={() => { if (!savingRef.current) setDisableTarget(null); }}
+          onConfirm={() => save("Выключаем компанию…", "Не удалось выключить компанию.", async () => {
             try {
               await disableCompany(disableTarget.id);
-              setDisableTarget(null);
-              reload();
-            } catch (err) {
-              setError(userFacingError(err, "Не удалось выключить компанию."));
+              await reload();
+            } finally {
               setDisableTarget(null);
             }
-          }}
+          })}
         >
           Сотрудники этой компании больше не смогут войти.
         </Modal>
@@ -163,10 +182,11 @@ export function CompaniesScreen({ selectedId, onSelect }) {
   );
 }
 
-function MatchingModePicker({ name, value, onChange }) {
+function MatchingModePicker({ name, value, onChange, disabled }) {
   return (
     <ModePicker
       name={name}
+      disabled={disabled}
       value={normalizeMatchingMode(value)}
       onChange={onChange}
       legend="Сопоставление"
@@ -175,10 +195,11 @@ function MatchingModePicker({ name, value, onChange }) {
   );
 }
 
-function ChristinaProffModePicker({ name, value, onChange }) {
+function ChristinaProffModePicker({ name, value, onChange, disabled }) {
   return (
     <ModePicker
       name={name}
+      disabled={disabled}
       value={normalizeChristinaProffMode(value)}
       onChange={onChange}
       legend="CHRISTINA PROFF"
@@ -187,9 +208,9 @@ function ChristinaProffModePicker({ name, value, onChange }) {
   );
 }
 
-function ModePicker({ name, value, onChange, legend, options }) {
+function ModePicker({ name, value, onChange, legend, options, disabled }) {
   return (
-    <fieldset className="space-y-2">
+    <fieldset disabled={disabled} className="space-y-2">
       <legend className="text-[13px] font-medium text-[var(--color-ink-faint)]">{legend}</legend>
       <div className="grid gap-2 sm:grid-cols-2">
         {options.map((option) => {

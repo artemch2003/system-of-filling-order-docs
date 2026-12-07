@@ -162,11 +162,8 @@ func (s *Server) ListMessages(ctx context.Context, req *inboundv1.ListMessagesRe
 		pm.BodyText = ""
 		pm.BodyHtml = ""
 		atts, err := s.svc.GetMessageAttachments(ctx, m.ID)
-		if err == nil && len(atts) > 0 {
-			pm.Attachments = make([]*inboundv1.InboundAttachment, len(atts))
-			for j, a := range atts {
-				pm.Attachments[j] = protoAttachment(a)
-			}
+		if err == nil {
+			pm.Attachments = protoAttachments(atts)
 		}
 		out[i] = pm
 	}
@@ -187,7 +184,13 @@ func (s *Server) GetMessage(ctx context.Context, req *inboundv1.GetMessageReques
 		}
 		return nil, status.Error(codes.Internal, "failed to read message")
 	}
-	return &inboundv1.GetMessageResponse{Message: protoMessageSummary(msg)}, nil
+	atts, err := s.svc.GetMessageAttachments(ctx, msg.ID)
+	if err != nil {
+		return nil, status.Error(codes.Internal, "failed to read message attachments")
+	}
+	out := protoMessageSummary(msg)
+	out.Attachments = protoAttachments(atts)
+	return &inboundv1.GetMessageResponse{Message: out}, nil
 }
 
 func (s *Server) GetMessageFile(ctx context.Context, req *inboundv1.GetMessageFileRequest) (*inboundv1.GetMessageFileResponse, error) {
@@ -286,6 +289,14 @@ func protoStatus(st domain.InboundStatus) inboundv1.InboundMessageStatus {
 	default:
 		return inboundv1.InboundMessageStatus_INBOUND_MESSAGE_STATUS_UNSPECIFIED
 	}
+}
+
+func protoAttachments(atts []domain.Attachment) []*inboundv1.InboundAttachment {
+	out := make([]*inboundv1.InboundAttachment, len(atts))
+	for i, a := range atts {
+		out[i] = protoAttachment(a)
+	}
+	return out
 }
 
 func protoAttachment(a domain.Attachment) *inboundv1.InboundAttachment {
