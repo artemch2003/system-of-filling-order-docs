@@ -86,7 +86,7 @@ HTTP-интерфейс:
 
 ## Зависимости и взаимодействия
 
-- Go `1.26.9`;
+- Go `1.26.11`;
 - `google.golang.org/grpc` `v1.83.2`, локальные `backend/proto` и `backend/pkg`;
 - `github.com/jackc/pgx/v5` `v5.10.0` для PostgreSQL;
 - `github.com/redis/go-redis/v9` `v9.22.0` для публикации в Redis Stream;
@@ -119,7 +119,7 @@ HTTP-интерфейс:
 
 ## Локальный запуск
 
-Требуется Go `1.26.9`. Для реально работающего создания задач также нужны запущенные `file-service`, `identity-service` и Redis; PostgreSQL нужен для сохранения состояния между рестартами.
+Требуется Go `1.26.11`. Для реально работающего создания задач также нужны запущенные `file-service`, `identity-service` и Redis; PostgreSQL нужен для сохранения состояния между рестартами.
 
 Пример запуска с инфраструктурой на localhost:
 

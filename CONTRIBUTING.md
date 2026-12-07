@@ -10,7 +10,7 @@ React frontend.
 - Git;
 - Docker с `docker compose`;
 - Node.js 24+ и npm;
-- Go 1.26.7;
+- Go 1.26.11;
 - Buf 1.x;
 - Bash и Make.
 

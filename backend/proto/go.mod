@@ -1,6 +1,6 @@
 module order-fill/backend/proto
 
-go 1.26.9
+go 1.26.11
 
 require (
 	google.golang.org/grpc v1.83.2

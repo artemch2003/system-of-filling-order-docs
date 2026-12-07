@@ -1,6 +1,6 @@
 module order-fill/backend/services/matching-service
 
-go 1.26.9
+go 1.26.11
 
 require (
 	order-fill/backend/pkg v0.0.0

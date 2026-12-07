@@ -53,6 +53,8 @@ go_mm=$(go_major_minor "$backend_go")
 for dockerfile in backend/services/*/Dockerfile; do
   grep -Eq "^FROM (mirror\.gcr\.io/library/)?golang:${go_mm}([.-]|$)" "$dockerfile" ||
     fail "$dockerfile must use golang:${go_mm} to match go.mod ${backend_go}"
+  grep -Fxq "ENV GOTOOLCHAIN=go${backend_go}" "$dockerfile" ||
+    fail "$dockerfile must set GOTOOLCHAIN=go${backend_go} to match go.mod"
 done
 
 local_go=$(cd "$root/backend/pkg" && go env GOVERSION | sed 's/^go//')
